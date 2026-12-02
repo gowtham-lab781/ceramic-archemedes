@@ -58,12 +58,20 @@
       difficultyRank: 3,
       initialWater: 0,
       targetWater: 1,
-      parcelSpawnInterval: 0.85,
-      parcelWaterAmount: 0.035,
-      crackWarningSeconds: 2.2,
-      crackActiveSeconds: 3.2,
-      crackCooldownSeconds: 3.3,
+      parcelSpawnInterval: 0.45,
+      parcelWaterAmount: 0.05,
+      crackWarningSeconds: 2,
+      crackActiveSeconds: 3.8,
+      crackCooldownSeconds: 2.2,
       thermalCracksEnabled: true,
+      thermalCrackMotionAmplitude: 10,
+      thermalCrackMotionSpeed: 3.4,
+      spotlightHalfAngle: 0.17,
+      spotlightDarkness: 0.81,
+      spotlightSweepSpeed: 0.65,
+      spotlightSweepAmplitude: 1.1,
+      pumpWindowPeriod: 5.8,
+      pumpWindowDuration: 2.1,
       unlockCondition: "Complete Glazed Aqueduct"
     }
   ];
@@ -78,8 +86,12 @@
   lightingCanvas.width = GAME_WIDTH;
   lightingCanvas.height = GAME_HEIGHT;
   const lightingContext = lightingCanvas.getContext("2d");
+  const levelThreeSceneCanvas = document.createElement("canvas");
+  levelThreeSceneCanvas.width = GAME_WIDTH;
+  levelThreeSceneCanvas.height = GAME_HEIGHT;
+  const levelThreeSceneContext = levelThreeSceneCanvas.getContext("2d", { alpha: false });
 
-  if (!context || !sceneContext || !lightingContext) {
+  if (!context || !sceneContext || !lightingContext || !levelThreeSceneContext) {
     throw new Error("Unable to create the game canvas rendering context.");
   }
 
@@ -112,8 +124,58 @@
     y: 470,
     angle: Math.atan2(-214, 98)
   };
+  const levelThreePumps = [
+    {
+      x: 100,
+      y: 455,
+      length: 200,
+      angle: -0.32,
+      rotation: 0,
+      direction: 0,
+      outletBounds: { left: 279, top: 306, right: 301, bottom: 400 },
+      destinationBounds: { left: 279, top: 306, right: 301, bottom: 328 }
+    },
+    {
+      x: 290,
+      y: 317,
+      length: 200,
+      angle: -0.32,
+      rotation: 0,
+      direction: 0,
+      outletBounds: { left: 469, top: 168, right: 491, bottom: 262 },
+      destinationBounds: { left: 469, top: 168, right: 491, bottom: 190 }
+    },
+    {
+      x: 480,
+      y: 179,
+      length: 200,
+      angle: -0.32,
+      rotation: 0,
+      direction: 0,
+      outletBounds: { left: 659, top: 30, right: 681, bottom: 124 },
+      destinationBounds: { left: 659, top: 30, right: 681, bottom: 52 }
+    }
+  ];
   const platforms = [
     { left: 45, top: 438, right: 920, bottom: 476 }
+  ];
+  const levelThreePlatforms = [
+    { left: 45, top: 438, right: 920, bottom: 476 },
+    { left: 300, top: 315, right: 350, bottom: 455 },
+    { left: 255, top: 315, right: 550, bottom: 343 },
+    { left: 500, top: 177, right: 550, bottom: 319 },
+    { left: 450, top: 177, right: 740, bottom: 205 },
+    { left: 690, top: 50, right: 740, bottom: 181 },
+    { left: 640, top: 50, right: 850, bottom: 78 }
+  ];
+  const levelThreeColliders = [
+    { left: 46, top: 397, right: 86, bottom: 455 },
+    { left: 265, top: 294, right: 279, bottom: 317 },
+    { left: 307, top: 294, right: 315, bottom: 317 },
+    { left: 455, top: 154, right: 469, bottom: 179 },
+    { left: 491, top: 154, right: 499, bottom: 179 },
+    { left: 650, top: 26, right: 665, bottom: 42 },
+    { left: 790, top: 26, right: 805, bottom: 135 }
   ];
   const thermalCrackPoints = [
     { x: 45, y: 462 },
@@ -147,6 +209,8 @@
   const PUMP_HALF_WIDTH = 18;
   const PUMP_OUTLET_LENGTH = 75;
   const waterParcels = [];
+  const levelThreeStores = [1, 0, 0];
+  const levelThreeSpawnTimers = [0, 0, 0];
   let parcelSpawnTimer = 0;
   let reservoirLevel = LEVELS[0].initialWater;
   let reservoirRipple = 0;
@@ -159,6 +223,7 @@
   let levelOneTutorialStep = 0;
   let lastClockwisePumpInput = false;
   let pumpEngagedWindow = -1;
+  let selectedPumpIndex = 0;
 
   function resizeCanvas() {
     resizeFrame = 0;
@@ -503,6 +568,172 @@
 
   drawEnvironment(sceneContext);
 
+  function drawLevelThreeEnvironment(scene) {
+    const wall = scene.createLinearGradient(0, 40, 0, 455);
+    wall.addColorStop(0, "#26363a");
+    wall.addColorStop(0.52, "#69453f");
+    wall.addColorStop(1, "#382d2d");
+    scene.fillStyle = wall;
+    scene.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    scene.fillStyle = "#141e24";
+    scene.fillRect(0, 0, GAME_WIDTH, 54);
+    scene.fillStyle = "#29343a";
+    scene.fillRect(0, 50, GAME_WIDTH, 8);
+
+    for (let row = 0; row < 10; row += 1) {
+      const y = 68 + row * 39;
+      const offset = row % 2 ? 38 : 0;
+      scene.strokeStyle = "rgba(25, 24, 27, 0.42)";
+      scene.lineWidth = 2;
+      scene.beginPath();
+      scene.moveTo(0, y);
+      scene.lineTo(GAME_WIDTH, y);
+      scene.stroke();
+      for (let x = offset; x < GAME_WIDTH; x += 78) {
+        scene.beginPath();
+        scene.moveTo(x, y - 37);
+        scene.lineTo(x, y);
+        scene.stroke();
+      }
+    }
+
+    const chambers = [
+      { x: 25, y: 318, width: 230, height: 132, label: "LOWER VAULT" },
+      { x: 218, y: 180, width: 245, height: 140, label: "MIDDLE GALLERY" },
+      { x: 410, y: 43, width: 248, height: 140, label: "UPPER KILN" }
+    ];
+    for (const chamber of chambers) {
+      scene.fillStyle = "#342c2c";
+      scene.beginPath();
+      scene.moveTo(chamber.x, chamber.y + chamber.height);
+      scene.lineTo(chamber.x, chamber.y + 32);
+      scene.quadraticCurveTo(chamber.x, chamber.y, chamber.x + chamber.width / 2, chamber.y);
+      scene.quadraticCurveTo(chamber.x + chamber.width, chamber.y, chamber.x + chamber.width, chamber.y + 32);
+      scene.lineTo(chamber.x + chamber.width, chamber.y + chamber.height);
+      scene.closePath();
+      scene.fill();
+      scene.strokeStyle = "#b68a58";
+      scene.lineWidth = 5;
+      scene.stroke();
+      scene.fillStyle = "rgba(27, 35, 36, 0.82)";
+      scene.fillRect(chamber.x + 12, chamber.y + 24, chamber.width - 24, chamber.height - 24);
+      scene.fillStyle = "#d1a96e";
+      scene.textAlign = "center";
+      scene.textBaseline = "middle";
+      scene.font = "700 8px system-ui, sans-serif";
+      scene.fillText(chamber.label, chamber.x + chamber.width / 2, chamber.y + 18);
+    }
+
+    scene.lineCap = "round";
+    for (const pipe of [
+      { x: 290, top: 317, bottom: 392 },
+      { x: 480, top: 179, bottom: 254 },
+      { x: 670, top: 41, bottom: 116 }
+    ]) {
+      scene.strokeStyle = "#342d29";
+      scene.lineWidth = 12;
+      scene.beginPath();
+      scene.moveTo(pipe.x, pipe.bottom);
+      scene.lineTo(pipe.x, pipe.top);
+      scene.stroke();
+      scene.strokeStyle = "#bd925e";
+      scene.lineWidth = 7;
+      scene.stroke();
+      scene.strokeStyle = "rgba(241, 199, 128, 0.8)";
+      scene.lineWidth = 1.5;
+      scene.stroke();
+    }
+
+    function drawPlatform(x, y, width) {
+      scene.fillStyle = "#302c2c";
+      scene.fillRect(x, y, width, 20);
+      scene.fillStyle = "#8b7058";
+      scene.fillRect(x - 4, y + 7, width + 8, 14);
+      scene.fillStyle = "#dfb779";
+      scene.fillRect(x - 4, y + 7, width + 8, 3);
+      scene.fillStyle = "rgba(40, 31, 30, 0.7)";
+      for (let seam = x + 24; seam < x + width; seam += 42) {
+        scene.fillRect(seam, y + 12, 2, 8);
+      }
+    }
+
+    function drawStairs(x, y) {
+      for (let step = 0; step < 8; step += 1) {
+        const stepX = x + step * 7;
+        const stepY = y - step * 15;
+        scene.fillStyle = "#493832";
+        scene.fillRect(stepX, stepY, 20, 17);
+        scene.fillStyle = "#bc9566";
+        scene.fillRect(stepX, stepY, 20, 3);
+      }
+    }
+
+    drawStairs(294, 440);
+    drawStairs(494, 302);
+    drawStairs(684, 164);
+    drawPlatform(40, 455, 880);
+    drawPlatform(255, 315, 295);
+    drawPlatform(450, 177, 290);
+    drawPlatform(640, 50, 210);
+
+    scene.fillStyle = "#252f30";
+    scene.fillRect(51, 396, 62, 59);
+    scene.fillStyle = "#c09461";
+    scene.fillRect(49, 396, 66, 5);
+    scene.strokeStyle = "#e0b779";
+    scene.lineWidth = 2;
+    scene.strokeRect(51, 396, 62, 59);
+
+    for (const basin of [
+      { x: 266, y: 292, width: 48, height: 38 },
+      { x: 456, y: 154, width: 48, height: 36 }
+    ]) {
+      scene.fillStyle = "#263335";
+      scene.fillRect(basin.x, basin.y, basin.width, basin.height);
+      scene.fillStyle = "#a78050";
+      scene.fillRect(basin.x - 3, basin.y, basin.width + 6, 4);
+      scene.strokeStyle = "#d7b174";
+      scene.lineWidth = 1.5;
+      scene.strokeRect(basin.x, basin.y, basin.width, basin.height);
+    }
+
+    scene.fillStyle = "#242d30";
+    scene.fillRect(644, 25, 151, 110);
+    scene.fillStyle = "#9c774f";
+    scene.fillRect(640, 25, 159, 7);
+    scene.fillStyle = "#e1b779";
+    scene.fillRect(644, 32, 151, 3);
+    scene.strokeStyle = "#d5aa6b";
+    scene.lineWidth = 2;
+    scene.strokeRect(648, 39, 142, 91);
+    scene.fillStyle = "#314348";
+    scene.fillRect(655, 45, 128, 79);
+    scene.fillStyle = "#e0b778";
+    scene.fillRect(644, 126, 151, 7);
+
+    scene.fillStyle = "#182c31";
+    scene.fillRect(0, 480, GAME_WIDTH, 60);
+    scene.fillStyle = "#367d7a";
+    scene.fillRect(0, 482, GAME_WIDTH, 2);
+    scene.fillStyle = "rgba(157, 221, 193, 0.55)";
+    for (let x = 20; x < GAME_WIDTH; x += 84) {
+      scene.fillRect(x, 493, 34, 2);
+      scene.fillRect(x + 27, 508, 24, 1);
+    }
+    scene.fillStyle = "#6b594a";
+    scene.fillRect(0, 474, GAME_WIDTH, 7);
+    scene.fillStyle = "#e0b779";
+    scene.fillRect(0, 474, GAME_WIDTH, 2);
+
+    const vignette = scene.createRadialGradient(480, 270, 160, 480, 270, 690);
+    vignette.addColorStop(0, "rgba(8, 12, 16, 0)");
+    vignette.addColorStop(1, "rgba(8, 12, 16, 0.48)");
+    scene.fillStyle = vignette;
+    scene.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+  }
+
+  drawLevelThreeEnvironment(levelThreeSceneContext);
+
   function getPlayerBounds(x = player.x, y = player.y) {
     return {
       left: x - 9,
@@ -512,24 +743,41 @@
     };
   }
 
-  function getWaterParcelPosition(parcel) {
-    const distance = parcel.progress * (pump.length + PUMP_OUTLET_LENGTH);
-    const directionX = Math.cos(pump.angle);
-    const directionY = Math.sin(pump.angle);
-    const pumpEndX = pump.x + directionX * pump.length;
-    const pumpEndY = pump.y + directionY * pump.length;
+  function getPumpForParcel(parcel) {
+    return parcel.pumpIndex === undefined ? pump : levelThreePumps[parcel.pumpIndex];
+  }
 
-    if (distance <= pump.length) {
+  function getControlledPump() {
+    return currentLevelIndex === 2 ? levelThreePumps[selectedPumpIndex] : pump;
+  }
+
+  function getPlatformsForCurrentLevel() {
+    return currentLevelIndex === 2 ? levelThreePlatforms : platforms;
+  }
+
+  function getEnvironmentCollidersForCurrentLevel() {
+    return currentLevelIndex === 2 ? levelThreeColliders : environmentColliders;
+  }
+
+  function getWaterParcelPosition(parcel) {
+    const parcelPump = getPumpForParcel(parcel);
+    const distance = parcel.progress * (parcelPump.length + PUMP_OUTLET_LENGTH);
+    const directionX = Math.cos(parcelPump.angle);
+    const directionY = Math.sin(parcelPump.angle);
+    const pumpEndX = parcelPump.x + directionX * parcelPump.length;
+    const pumpEndY = parcelPump.y + directionY * parcelPump.length;
+
+    if (distance <= parcelPump.length) {
       return {
-        x: pump.x + directionX * distance,
-        y: pump.y + directionY * distance,
+        x: parcelPump.x + directionX * distance,
+        y: parcelPump.y + directionY * distance,
         distance
       };
     }
 
     return {
       x: pumpEndX,
-      y: pumpEndY - (distance - pump.length),
+      y: pumpEndY - (distance - parcelPump.length),
       distance
     };
   }
@@ -612,13 +860,13 @@
       <= CRACK_COLLISION_RADIUS * CRACK_COLLISION_RADIUS;
   }
 
-  function aabbIntersectsPump(bounds) {
-    const directionX = Math.cos(pump.angle);
-    const directionY = Math.sin(pump.angle);
+  function aabbIntersectsPump(bounds, pumpToTest = pump) {
+    const directionX = Math.cos(pumpToTest.angle);
+    const directionY = Math.sin(pumpToTest.angle);
     const normalX = -directionY;
     const normalY = directionX;
-    const pumpCenterX = pump.x + directionX * pump.length / 2;
-    const pumpCenterY = pump.y + directionY * pump.length / 2;
+    const pumpCenterX = pumpToTest.x + directionX * pumpToTest.length / 2;
+    const pumpCenterY = pumpToTest.y + directionY * pumpToTest.length / 2;
     const playerCenterX = (bounds.left + bounds.right) / 2;
     const playerCenterY = (bounds.top + bounds.bottom) / 2;
     const halfWidth = (bounds.right - bounds.left) / 2;
@@ -635,7 +883,7 @@
     for (const axis of axes) {
       const distance = Math.abs(centerDeltaX * axis.x + centerDeltaY * axis.y);
       const playerRadius = halfWidth * Math.abs(axis.x) + halfHeight * Math.abs(axis.y);
-      const pumpRadius = (pump.length / 2)
+      const pumpRadius = (pumpToTest.length / 2)
         * Math.abs(directionX * axis.x + directionY * axis.y)
         + PUMP_HALF_WIDTH
         * Math.abs(normalX * axis.x + normalY * axis.y);
@@ -649,10 +897,14 @@
 
   function waterParcelIntersectsPump(parcel) {
     const position = getWaterParcelPosition(parcel);
-    if (position.distance <= pump.length) {
-      return aabbIntersectsPump(getParcelBounds(parcel));
+    const parcelPump = getPumpForParcel(parcel);
+    if (position.distance <= parcelPump.length) {
+      return aabbIntersectsPump(getParcelBounds(parcel), parcelPump);
     }
-    return aabbIntersects(getParcelBounds(parcel), pumpOutletBounds);
+    const outletBounds = parcel.pumpIndex === undefined
+      ? pumpOutletBounds
+      : parcelPump.outletBounds;
+    return aabbIntersects(getParcelBounds(parcel), outletBounds);
   }
 
   function playerHasPlatformSupport(x, y) {
@@ -662,7 +914,7 @@
       right: x + 9,
       bottom: y
     };
-    return platforms.some(platform =>
+    return getPlatformsForCurrentLevel().some(platform =>
       feet.left >= platform.left
       && feet.right <= platform.right
       && feet.top >= platform.top
@@ -673,8 +925,10 @@
   function playerCanOccupy(x, y) {
     const bounds = getPlayerBounds(x, y);
     const collidesWithSolid = !playerHasPlatformSupport(x, y)
-      || environmentColliders.some(object => aabbIntersects(bounds, object))
-      || aabbIntersectsPump(bounds)
+      || getEnvironmentCollidersForCurrentLevel().some(object => aabbIntersects(bounds, object))
+      || (currentLevelIndex === 2
+        ? levelThreePumps.some(levelPump => aabbIntersectsPump(bounds, levelPump))
+        : aabbIntersectsPump(bounds))
       || waterParcels.some(parcel => aabbIntersects(bounds, getParcelBounds(parcel)));
 
     if (collidesWithSolid) {
@@ -695,6 +949,10 @@
   }
 
   function getNearbyStation() {
+    if (currentLevelIndex === 2) {
+      return null;
+    }
+
     let nearest = null;
     let nearestDistance = Infinity;
 
@@ -757,9 +1015,18 @@
     reservoirLevel = level.initialWater;
     waterParcels.length = 0;
     parcelSpawnTimer = 0;
+    levelThreeSpawnTimers.fill(0);
+    levelThreeStores[0] = 1;
+    levelThreeStores[1] = 0;
+    levelThreeStores[2] = 0;
     reservoirRipple = 0;
     pump.rotation = 0;
     pump.direction = 0;
+    selectedPumpIndex = 0;
+    for (const levelPump of levelThreePumps) {
+      levelPump.rotation = 0;
+      levelPump.direction = 0;
+    }
     player.x = 275;
     player.y = 469;
     player.facing = 1;
@@ -847,6 +1114,18 @@
     }
 
     if (
+      currentLevelIndex === 2
+      && (key === "1" || key === "2" || key === "3")
+      && !event.repeat
+    ) {
+      selectedPumpIndex = Number(key) - 1;
+      pressedKeys.delete("r");
+      pressedKeys.delete("shift");
+      lastClockwisePumpInput = false;
+      return;
+    }
+
+    if (
       key === "arrowup" || key === "arrowdown"
       || key === "arrowleft" || key === "arrowright"
       || event.code === "Space"
@@ -904,12 +1183,21 @@
     }
     player.heatFlash = Math.max(0, player.heatFlash - deltaSeconds);
 
-    pump.direction = pressedKeys.has("r")
+    const controlledPump = getControlledPump();
+    if (currentLevelIndex === 2) {
+      for (let i = 0; i < levelThreePumps.length; i += 1) {
+        if (i !== selectedPumpIndex) {
+          levelThreePumps[i].direction = 0;
+        }
+      }
+    }
+    controlledPump.direction = pressedKeys.has("r")
       ? (pressedKeys.has("shift") ? -1 : 1)
       : 0;
-    pump.rotation = (pump.rotation + pump.direction * deltaSeconds * 2.8)
+    controlledPump.rotation = (controlledPump.rotation
+      + controlledPump.direction * deltaSeconds * 2.8)
       % (Math.PI * 2);
-    const clockwisePumpInput = pump.direction === 1;
+    const clockwisePumpInput = controlledPump.direction === 1;
     const pumpWindowCycle = level.pumpWindowPeriod
       ? Math.floor(gameTime / level.pumpWindowPeriod)
       : 0;
@@ -917,18 +1205,39 @@
       pumpEngagedWindow = pumpWindowCycle;
     }
     lastClockwisePumpInput = clockwisePumpInput;
-    const pumpFlowActive = pump.direction === 1
+    const pumpFlowActive = controlledPump.direction === 1
       && pumpWindowOpen
       && (!level.pumpWindowPeriod || pumpEngagedWindow === pumpWindowCycle);
     if (currentLevelIndex === 0) {
-      if (pump.direction === 1) {
+      if (controlledPump.direction === 1) {
         levelOneTutorialStep = 1;
-      } else if (pump.direction === -1) {
+      } else if (controlledPump.direction === -1) {
         levelOneTutorialStep = 2;
       }
     }
 
-    if (pumpFlowActive && reservoirLevel < level.targetWater) {
+    if (currentLevelIndex === 2) {
+      const nodeIndex = selectedPumpIndex;
+      const activeParcelCount = waterParcels.filter(
+        parcel => parcel.pumpIndex === nodeIndex
+      ).length;
+      if (
+        pumpFlowActive
+        && levelThreeStores[nodeIndex] > 0
+        && reservoirLevel < level.targetWater
+        && activeParcelCount < MAX_WATER_PARCELS
+      ) {
+        levelThreeSpawnTimers[nodeIndex] += deltaSeconds;
+        if (levelThreeSpawnTimers[nodeIndex] >= level.parcelSpawnInterval) {
+          const amount = Math.min(level.parcelWaterAmount, levelThreeStores[nodeIndex]);
+          waterParcels.push({ progress: 0, pumpIndex: nodeIndex, amount });
+          levelThreeStores[nodeIndex] = Math.max(0, levelThreeStores[nodeIndex] - amount);
+          levelThreeSpawnTimers[nodeIndex] -= level.parcelSpawnInterval;
+        }
+      } else {
+        levelThreeSpawnTimers[nodeIndex] = 0;
+      }
+    } else if (pumpFlowActive && reservoirLevel < level.targetWater) {
       if (waterParcels.length < MAX_WATER_PARCELS) {
         parcelSpawnTimer += deltaSeconds;
         if (parcelSpawnTimer >= level.parcelSpawnInterval) {
@@ -944,10 +1253,16 @@
 
     for (let i = waterParcels.length - 1; i >= 0; i -= 1) {
       const parcel = waterParcels[i];
-      let nextProgress = parcel.progress;
-      const parcelDirection = pump.direction === 1 && !pumpFlowActive
+      const parcelPump = getPumpForParcel(parcel);
+      const parcelIsSelected = currentLevelIndex !== 2
+        || parcel.pumpIndex === selectedPumpIndex;
+      const parcelDirection = !parcelIsSelected
         ? 0
-        : pump.direction;
+        : parcelPump.direction === 1 && !pumpFlowActive
+          ? 0
+          : parcelPump.direction;
+      const parcelFlowActive = parcelDirection === 1 && pumpFlowActive;
+      let nextProgress = parcel.progress;
       if (parcelDirection === 1) {
         nextProgress += deltaSeconds / PARCEL_TRAVEL_SECONDS;
       } else if (parcelDirection === -1) {
@@ -959,21 +1274,31 @@
         continue;
       }
 
-      const nextParcel = { progress: nextProgress };
+      const nextParcel = { ...parcel, progress: nextProgress };
       if (waterParcelIntersectsPump(nextParcel)) {
         parcel.progress = nextProgress;
       }
 
+      const destinationBounds = currentLevelIndex === 2
+        ? parcelPump.destinationBounds
+        : cisternInletBounds;
       if (
-        pumpFlowActive
+        parcelFlowActive
         && reservoirLevel < level.targetWater
-        && aabbIntersects(getParcelBounds(parcel), cisternInletBounds)
+        && aabbIntersects(getParcelBounds(parcel), destinationBounds)
       ) {
-        reservoirLevel = Math.min(
-          level.targetWater,
-          reservoirLevel + level.parcelWaterAmount
-        );
-        reservoirRipple = 0.55;
+        if (currentLevelIndex === 2 && parcel.pumpIndex < levelThreePumps.length - 1) {
+          levelThreeStores[parcel.pumpIndex + 1] = Math.min(
+            1,
+            levelThreeStores[parcel.pumpIndex + 1] + parcel.amount
+          );
+        } else {
+          reservoirLevel = Math.min(
+            level.targetWater,
+            reservoirLevel + (parcel.amount || level.parcelWaterAmount)
+          );
+          reservoirRipple = 0.55;
+        }
         waterParcels.splice(i, 1);
       }
     }
@@ -1007,8 +1332,9 @@
       }
 
       if (vertical !== 0) {
+        const minimumPlayerY = currentLevelIndex === 2 ? 55 : 438;
         const nextY = Math.max(
-          438,
+          minimumPlayerY,
           Math.min(474, player.y + (vertical / length) * MOVE_SPEED * deltaSeconds)
         );
         if (playerCanOccupy(player.x, nextY)) {
@@ -1049,10 +1375,13 @@
   }
 
   function drawReservoir() {
-    const left = 749;
-    const right = 875;
-    const bottom = 168;
-    const waterHeight = (bottom - 118) * reservoirLevel;
+    const levelThree = currentLevelIndex === 2;
+    const left = levelThree ? 648 : 749;
+    const right = levelThree ? 790 : 875;
+    const top = levelThree ? 40 : 118;
+    const bottom = levelThree ? 130 : 168;
+    const rippleX = levelThree ? 670 : 812;
+    const waterHeight = (bottom - top) * reservoirLevel;
     const surfaceY = bottom - waterHeight;
 
     if (waterHeight <= 0) {
@@ -1061,7 +1390,7 @@
 
     context.save();
     context.beginPath();
-    context.rect(left, 118, right - left, bottom - 118);
+    context.rect(left, top, right - left, bottom - top);
     context.clip();
 
     const water = context.createLinearGradient(0, surfaceY, 0, bottom);
@@ -1085,7 +1414,7 @@
       const progress = 1 - reservoirRipple / 0.55;
       context.beginPath();
       context.ellipse(
-        812,
+        rippleX,
         surfaceY + 2,
         5 + progress * 18,
         2 + progress * 3,
@@ -1098,6 +1427,42 @@
       context.stroke();
     }
     context.restore();
+  }
+
+  function drawLevelThreeStores() {
+    if (currentLevelIndex !== 2) {
+      return;
+    }
+
+    const basins = [
+      { x: 53, y: 400, width: 58, height: 53, amount: levelThreeStores[0] },
+      { x: 268, y: 296, width: 44, height: 32, amount: levelThreeStores[1] },
+      { x: 458, y: 158, width: 44, height: 28, amount: levelThreeStores[2] }
+    ];
+    for (const basin of basins) {
+      const waterHeight = basin.height * basin.amount;
+      if (waterHeight <= 0) {
+        continue;
+      }
+
+      const surfaceY = basin.y + basin.height - waterHeight;
+      context.save();
+      context.beginPath();
+      context.rect(basin.x, basin.y, basin.width, basin.height);
+      context.clip();
+      const water = context.createLinearGradient(0, surfaceY, 0, basin.y + basin.height);
+      water.addColorStop(0, "#75cfb4");
+      water.addColorStop(1, "#23666b");
+      context.fillStyle = water;
+      context.fillRect(basin.x, surfaceY, basin.width, waterHeight);
+      context.strokeStyle = "rgba(204, 245, 212, 0.8)";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.moveTo(basin.x, surfaceY);
+      context.lineTo(basin.x + basin.width, surfaceY);
+      context.stroke();
+      context.restore();
+    }
   }
 
   function drawPressureGauge(x, y, pressure) {
@@ -1218,12 +1583,16 @@
 
   function drawHighPressureHud() {
     const level = LEVELS[currentLevelIndex];
-    if (!level.highPressure || gameScreen !== "playing") {
+    if (!level.pumpWindowPeriod || gameScreen !== "playing") {
       return;
     }
 
     const phase = gameTime % level.pumpWindowPeriod;
     const windowOpen = isPumpTimingWindowOpen(level);
+    const windowCycle = Math.floor(gameTime / level.pumpWindowPeriod);
+    const pumpFlowActive = windowOpen
+      && getControlledPump().direction === 1
+      && pumpEngagedWindow === windowCycle;
     const timeFraction = windowOpen
       ? (level.pumpWindowDuration - phase) / level.pumpWindowDuration
       : (level.pumpWindowPeriod - phase)
@@ -1237,12 +1606,22 @@
     context.textAlign = "left";
     context.textBaseline = "middle";
     context.font = "700 9px system-ui, sans-serif";
-    context.fillText(`PRESSURE ${getChamberPressure().toFixed(1)} BAR`, 50, 75);
+    context.fillText(
+      level.highPressure ? `PRESSURE ${getChamberPressure().toFixed(1)} BAR` : "PUMP WINDOW",
+      50,
+      75
+    );
     context.textAlign = "right";
-    context.fillStyle = windowOpen ? "#8de0b5" : "#e4bd7d";
+    context.fillStyle = pumpFlowActive ? "#8de0b5" : "#e4bd7d";
     context.font = "700 8px system-ui, sans-serif";
     context.fillText(
-      windowOpen ? "GATE OPEN - HOLD R" : "GATE CLOSED - PARCELS PAUSE",
+      pumpFlowActive
+        ? "FLOWING - HOLD R"
+        : windowOpen
+          ? getControlledPump().direction === 1
+            ? "RELEASE + TAP R"
+            : "GATE OPEN - PRESS R"
+          : "GATE CLOSED - PARCELS PAUSE",
       276,
       87
     );
@@ -1252,7 +1631,11 @@
     context.fillRect(50, 96, 226 * Math.max(0, Math.min(1, timeFraction)), 3);
   }
 
-  function drawPump() {
+  function drawPump(pumpObject, nodeIndex = null) {
+    const pump = pumpObject;
+    const pumpParcels = currentLevelIndex === 2
+      ? waterParcels.filter(parcel => parcel.pumpIndex === nodeIndex)
+      : waterParcels;
     context.save();
     context.translate(pump.x, pump.y);
     context.rotate(pump.angle);
@@ -1299,11 +1682,11 @@
       context.stroke();
     }
 
-    if (waterParcels.length > 0) {
+    if (pumpParcels.length > 0) {
       context.fillStyle = "#64d3be";
       context.strokeStyle = "rgba(218, 255, 220, 0.9)";
       context.lineWidth = 1;
-      for (const parcel of waterParcels) {
+      for (const parcel of pumpParcels) {
         const distance = getWaterParcelPosition(parcel).distance;
         if (distance <= pump.length) {
           context.beginPath();
@@ -1316,7 +1699,7 @@
 
     context.restore();
 
-    for (const parcel of waterParcels) {
+    for (const parcel of pumpParcels) {
       const position = getWaterParcelPosition(parcel);
       if (position.distance > pump.length) {
         context.fillStyle = "#64d3be";
@@ -1368,9 +1751,26 @@
     context.beginPath();
     context.arc(crankX, crankY, 4, 0, Math.PI * 2);
     context.fill();
+
+    if (nodeIndex !== null) {
+      context.fillStyle = nodeIndex === selectedPumpIndex ? "#ffe0a0" : "#c5a77a";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.font = "700 9px system-ui, sans-serif";
+      context.fillText(
+        `NODE ${nodeIndex + 1}`,
+        pump.x + Math.cos(pump.angle) * pump.length * 0.42,
+        pump.y + Math.sin(pump.angle) * pump.length * 0.42 - 25
+      );
+    }
   }
 
   function drawPumpStatus() {
+    const controlledPump = getControlledPump();
+    const levelThree = currentLevelIndex === 2;
+    const statusValue = levelThree
+      ? levelThreeStores[selectedPumpIndex]
+      : reservoirLevel;
     const panelX = 38;
     const panelY = 16;
     context.fillStyle = "rgba(22, 35, 39, 0.92)";
@@ -1379,15 +1779,15 @@
     context.lineWidth = 1;
     context.strokeRect(panelX + 0.5, panelY + 0.5, 249, 39);
 
-    context.strokeStyle = pump.direction === 0 ? "#a99c83" : "#f0c77c";
+    context.strokeStyle = controlledPump.direction === 0 ? "#a99c83" : "#f0c77c";
     context.lineWidth = 2;
     context.beginPath();
     context.arc(panelX + 17, panelY + 20, 9, -Math.PI * 0.75, Math.PI * 0.75);
     context.stroke();
-    const tipAngle = pump.direction < 0 ? -Math.PI * 0.75 : Math.PI * 0.75;
+    const tipAngle = controlledPump.direction < 0 ? -Math.PI * 0.75 : Math.PI * 0.75;
     const tipX = panelX + 17 + Math.cos(tipAngle) * 9;
     const tipY = panelY + 20 + Math.sin(tipAngle) * 9;
-    context.fillStyle = pump.direction === 0 ? "#a99c83" : "#f0c77c";
+    context.fillStyle = controlledPump.direction === 0 ? "#a99c83" : "#f0c77c";
     context.beginPath();
     context.moveTo(tipX, tipY);
     context.lineTo(tipX - 5, tipY - 2);
@@ -1395,22 +1795,30 @@
     context.closePath();
     context.fill();
 
-    const directionLabel = pump.direction === 1
+    const directionLabel = controlledPump.direction === 1
       ? "CLOCKWISE"
-      : pump.direction === -1
+      : controlledPump.direction === -1
         ? "COUNTER-CLOCKWISE"
         : "IDLE";
     context.textAlign = "left";
     context.textBaseline = "middle";
     context.fillStyle = "#d8b67e";
     context.font = "600 9px system-ui, sans-serif";
-    context.fillText("ARCHIMEDES SCREW", panelX + 34, panelY + 12);
+    context.fillText(
+      levelThree ? `PUMP NODE ${selectedPumpIndex + 1} / 3` : "ARCHIMEDES SCREW",
+      panelX + 34,
+      panelY + 12
+    );
     context.textAlign = "right";
     context.fillStyle = "#8ed1bc";
     context.font = "600 10px system-ui, sans-serif";
-    context.fillText(`WATER ${Math.round(reservoirLevel * 100)}%`, panelX + 242, panelY + 12);
+    context.fillText(
+      `${levelThree ? "SUPPLY" : "WATER"} ${Math.round(statusValue * 100)}%`,
+      panelX + 242,
+      panelY + 12
+    );
 
-    context.fillStyle = pump.direction === 0 ? "#dce6d7" : "#ffe1a3";
+    context.fillStyle = controlledPump.direction === 0 ? "#dce6d7" : "#ffe1a3";
     context.font = "700 12px system-ui, sans-serif";
     context.textAlign = "left";
     context.fillText(directionLabel, panelX + 34, panelY + 28);
@@ -1421,7 +1829,7 @@
     context.fillStyle = "#263b3b";
     context.fillRect(meterX, meterY, meterWidth, 5);
     context.fillStyle = "#55b99b";
-    context.fillRect(meterX, meterY, meterWidth * reservoirLevel, 5);
+    context.fillRect(meterX, meterY, meterWidth * statusValue, 5);
   }
 
   function drawObjectiveHud() {
@@ -1477,6 +1885,44 @@
     progressGradient.addColorStop(1, complete ? "#8de0b5" : "#e2b875");
     context.fillStyle = progressGradient;
     context.fillRect(meterX, meterY, meterWidth * taskProgress, 5);
+  }
+
+  function drawLevelThreeHud() {
+    if (currentLevelIndex !== 2 || gameScreen !== "playing") {
+      return;
+    }
+
+    const values = [
+      levelThreeStores[0],
+      levelThreeStores[1],
+      levelThreeStores[2],
+      reservoirLevel
+    ];
+    const labels = ["SOURCE", "BASIN 1", "BASIN 2", "CISTERN"];
+    const panelX = 304;
+    const panelY = 67;
+    const panelWidth = 372;
+    context.fillStyle = "rgba(22, 35, 39, 0.94)";
+    context.fillRect(panelX, panelY, panelWidth, 34);
+    context.strokeStyle = "rgba(201, 156, 98, 0.8)";
+    context.lineWidth = 1;
+    context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, 33);
+    for (let index = 0; index < values.length; index += 1) {
+      const x = panelX + 9 + index * 90;
+      context.textAlign = "left";
+      context.textBaseline = "middle";
+      context.fillStyle = index === 3 ? "#8ed1bc" : "#d8b67e";
+      context.font = "700 7px system-ui, sans-serif";
+      context.fillText(labels[index], x, panelY + 10);
+      context.textAlign = "right";
+      context.fillStyle = "#f3e4c4";
+      context.font = "600 7px system-ui, sans-serif";
+      context.fillText(`${Math.round(values[index] * 100)}%`, x + 76, panelY + 10);
+      context.fillStyle = "#263b3b";
+      context.fillRect(x, panelY + 20, 76, 5);
+      context.fillStyle = index === 3 ? "#67c8a4" : "#d3a464";
+      context.fillRect(x, panelY + 20, 76 * values[index], 5);
+    }
   }
 
   function drawLighting() {
@@ -1784,7 +2230,13 @@
     context.textBaseline = "middle";
     context.font = "600 9px system-ui, sans-serif";
     context.fillText("MOVE  WASD / ARROWS", 812, 27);
-    context.fillText("PUMP  R / SHIFT+R    E  INTERACT", 812, 40);
+    context.fillText(
+      currentLevelIndex === 2
+        ? "NODES 1-3 SELECT   R / SHIFT+R"
+        : "PUMP  R / SHIFT+R    E  INTERACT",
+      812,
+      40
+    );
     context.fillText("ESC  LEVEL SELECT", 812, 53);
 
     const station = getNearbyStation();
@@ -2039,49 +2491,61 @@
   }
 
   function render() {
-    context.drawImage(sceneCanvas, 0, 0);
+    context.drawImage(
+      currentLevelIndex === 2 ? levelThreeSceneCanvas : sceneCanvas,
+      0,
+      0
+    );
     drawHighPressureChamber();
     drawReservoir();
+    drawLevelThreeStores();
 
-    const flicker = 0.88 + Math.sin(gameTime * 5.2) * 0.06
-      + Math.sin(gameTime * 9.1) * 0.035;
-    const glow = context.createRadialGradient(480, 382, 12, 480, 382, 115);
-    glow.addColorStop(0, `rgba(255, 147, 55, ${0.23 * flicker})`);
-    glow.addColorStop(1, "rgba(255, 111, 34, 0)");
-    context.fillStyle = glow;
-    context.fillRect(365, 270, 230, 160);
+    if (currentLevelIndex !== 2) {
+      const flicker = 0.88 + Math.sin(gameTime * 5.2) * 0.06
+        + Math.sin(gameTime * 9.1) * 0.035;
+      const glow = context.createRadialGradient(480, 382, 12, 480, 382, 115);
+      glow.addColorStop(0, `rgba(255, 147, 55, ${0.23 * flicker})`);
+      glow.addColorStop(1, "rgba(255, 111, 34, 0)");
+      context.fillStyle = glow;
+      context.fillRect(365, 270, 230, 160);
 
-    context.save();
-    context.globalAlpha = flicker;
-    context.fillStyle = "#f5a447";
-    context.beginPath();
-    context.moveTo(439, 420);
-    context.quadraticCurveTo(421, 390 + Math.sin(gameTime * 6) * 6, 445, 369);
-    context.quadraticCurveTo(444, 392, 458, 397);
-    context.quadraticCurveTo(467, 376 + Math.sin(gameTime * 7) * 5, 477, 352);
-    context.quadraticCurveTo(494, 382, 486, 399);
-    context.quadraticCurveTo(506, 388, 515, 372);
-    context.quadraticCurveTo(534, 404, 516, 420);
-    context.closePath();
-    context.fill();
-    context.fillStyle = "#ffe49a";
-    context.beginPath();
-    context.moveTo(454, 421);
-    context.quadraticCurveTo(448, 401, 464, 385);
-    context.quadraticCurveTo(469, 404, 480, 406);
-    context.quadraticCurveTo(489, 394, 495, 388);
-    context.quadraticCurveTo(506, 411, 493, 421);
-    context.closePath();
-    context.fill();
-    context.restore();
+      context.save();
+      context.globalAlpha = flicker;
+      context.fillStyle = "#f5a447";
+      context.beginPath();
+      context.moveTo(439, 420);
+      context.quadraticCurveTo(421, 390 + Math.sin(gameTime * 6) * 6, 445, 369);
+      context.quadraticCurveTo(444, 392, 458, 397);
+      context.quadraticCurveTo(467, 376 + Math.sin(gameTime * 7) * 5, 477, 352);
+      context.quadraticCurveTo(494, 382, 486, 399);
+      context.quadraticCurveTo(506, 388, 515, 372);
+      context.quadraticCurveTo(534, 404, 516, 420);
+      context.closePath();
+      context.fill();
+      context.fillStyle = "#ffe49a";
+      context.beginPath();
+      context.moveTo(454, 421);
+      context.quadraticCurveTo(448, 401, 464, 385);
+      context.quadraticCurveTo(469, 404, 480, 406);
+      context.quadraticCurveTo(489, 394, 495, 388);
+      context.quadraticCurveTo(506, 411, 493, 421);
+      context.closePath();
+      context.fill();
+      context.restore();
+    }
 
-    drawPump();
+    if (currentLevelIndex === 2) {
+      levelThreePumps.forEach((levelPump, index) => drawPump(levelPump, index));
+    } else {
+      drawPump(pump);
+    }
     drawPlayer();
     drawLighting();
     drawThermalCrack();
     drawSpotlightFixture();
     drawPumpStatus();
     drawObjectiveHud();
+    drawLevelThreeHud();
     drawControls();
     drawHighPressureHud();
     drawLevelOneTutorial();
