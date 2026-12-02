@@ -7,6 +7,10 @@
   const MAX_FRAME_SECONDS = 0.1;
   const MAX_PIXEL_RATIO = 2;
   const MOVE_SPEED = 175;
+  const PARCEL_SPAWN_INTERVAL = 0.7;
+  const PARCEL_TRAVEL_SECONDS = 1.5;
+  const PARCEL_WATER_AMOUNT = 0.04;
+  const MAX_WATER_PARCELS = 5;
 
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d", { alpha: false });
@@ -24,6 +28,7 @@
   let animationFrame = 0;
   let resizeFrame = 0;
   let gameTime = 0;
+  let playerMoving = false;
   const pressedKeys = new Set();
   const player = {
     x: 275,
@@ -46,6 +51,10 @@
     y: 470,
     angle: Math.atan2(-214, 98)
   };
+  const waterParcels = [];
+  let parcelSpawnTimer = 0;
+  let reservoirLevel = 0.2;
+  let reservoirRipple = 0;
 
   function resizeCanvas() {
     resizeFrame = 0;
@@ -168,14 +177,11 @@
     scene.fillRect(731, 63, 162, 127);
     scene.fillStyle = "#4c382e";
     scene.fillRect(742, 74, 140, 103);
-    const water = scene.createLinearGradient(0, 112, 0, 174);
-    water.addColorStop(0, "#5eb4a8");
-    water.addColorStop(0.2, "#2c827e");
-    water.addColorStop(1, "#174c57");
-    scene.fillStyle = water;
+    scene.fillStyle = "#193336";
     scene.fillRect(748, 117, 128, 52);
-    scene.fillStyle = "rgba(191, 237, 203, 0.7)";
-    scene.fillRect(751, 119, 122, 2);
+    scene.strokeStyle = "rgba(191, 237, 203, 0.28)";
+    scene.lineWidth = 1;
+    scene.strokeRect(748.5, 117.5, 127, 51);
     scene.fillStyle = "#d9b477";
     scene.fillRect(735, 171, 154, 9);
     scene.fillRect(751, 86, 5, 28);
@@ -457,6 +463,38 @@
     pump.rotation = (pump.rotation + pump.direction * deltaSeconds * 2.8)
       % (Math.PI * 2);
 
+    if (pump.direction === 1 && reservoirLevel < 1) {
+      if (waterParcels.length < MAX_WATER_PARCELS) {
+        parcelSpawnTimer += deltaSeconds;
+        if (parcelSpawnTimer >= PARCEL_SPAWN_INTERVAL) {
+          waterParcels.push({ progress: 0 });
+          parcelSpawnTimer -= PARCEL_SPAWN_INTERVAL;
+        }
+      } else {
+        parcelSpawnTimer = Math.min(parcelSpawnTimer, PARCEL_SPAWN_INTERVAL);
+      }
+    } else {
+      parcelSpawnTimer = 0;
+    }
+
+    for (let i = waterParcels.length - 1; i >= 0; i -= 1) {
+      const parcel = waterParcels[i];
+      if (pump.direction === 1) {
+        parcel.progress += deltaSeconds / PARCEL_TRAVEL_SECONDS;
+      } else if (pump.direction === -1) {
+        parcel.progress -= deltaSeconds / PARCEL_TRAVEL_SECONDS;
+      }
+
+      if (parcel.progress >= 1) {
+        reservoirLevel = Math.min(1, reservoirLevel + PARCEL_WATER_AMOUNT);
+        reservoirRipple = 0.55;
+        waterParcels.splice(i, 1);
+      } else if (parcel.progress <= 0) {
+        waterParcels.splice(i, 1);
+      }
+    }
+    reservoirRipple = Math.max(0, reservoirRipple - deltaSeconds);
+
     const horizontal =
       Number(pressedKeys.has("d") || pressedKeys.has("arrowright"))
       - Number(pressedKeys.has("a") || pressedKeys.has("arrowleft"));
@@ -465,6 +503,7 @@
       - Number(pressedKeys.has("w") || pressedKeys.has("arrowup"));
     const length = Math.hypot(horizontal, vertical) || 1;
     const moving = horizontal !== 0 || vertical !== 0;
+    playerMoving = moving;
 
     if (moving) {
       player.x = Math.max(
@@ -491,6 +530,58 @@
         player.interaction = null;
       }
     }
+  }
+
+  function drawReservoir() {
+    const left = 749;
+    const right = 875;
+    const bottom = 168;
+    const waterHeight = (bottom - 118) * reservoirLevel;
+    const surfaceY = bottom - waterHeight;
+
+    if (waterHeight <= 0) {
+      return;
+    }
+
+    context.save();
+    context.beginPath();
+    context.rect(left, 118, right - left, bottom - 118);
+    context.clip();
+
+    const water = context.createLinearGradient(0, surfaceY, 0, bottom);
+    water.addColorStop(0, "#69c2ad");
+    water.addColorStop(0.18, "#318e85");
+    water.addColorStop(1, "#174c57");
+    context.fillStyle = water;
+    context.fillRect(left, surfaceY, right - left, waterHeight);
+
+    context.beginPath();
+    context.moveTo(left, surfaceY);
+    for (let x = left; x <= right; x += 8) {
+      const waveY = surfaceY + Math.sin(x * 0.12 + gameTime * 2.8) * 1.2;
+      context.lineTo(x, waveY);
+    }
+    context.strokeStyle = "rgba(203, 247, 211, 0.88)";
+    context.lineWidth = 2;
+    context.stroke();
+
+    if (reservoirRipple > 0) {
+      const progress = 1 - reservoirRipple / 0.55;
+      context.beginPath();
+      context.ellipse(
+        812,
+        surfaceY + 2,
+        5 + progress * 18,
+        2 + progress * 3,
+        0,
+        0,
+        Math.PI * 2
+      );
+      context.strokeStyle = `rgba(208, 244, 211, ${reservoirRipple})`;
+      context.lineWidth = 1.5;
+      context.stroke();
+    }
+    context.restore();
   }
 
   function drawPump() {
@@ -540,16 +631,17 @@
       context.stroke();
     }
 
-    if (pump.direction !== 0) {
-      const travel = (gameTime * 62) % (pump.length - 28);
-      const waterPosition = pump.direction > 0
-        ? 16 + travel
-        : pump.length - 16 - travel;
-      context.fillStyle = "rgba(102, 211, 190, 0.8)";
+    if (waterParcels.length > 0) {
+      context.fillStyle = "#64d3be";
+      context.strokeStyle = "rgba(218, 255, 220, 0.9)";
+      context.lineWidth = 1;
+      for (const parcel of waterParcels) {
+      const waterPosition = 12 + parcel.progress * (pump.length - 24);
       context.beginPath();
-      context.ellipse(waterPosition, -3, 5, 2.5, 0, 0, Math.PI * 2);
-      context.ellipse(waterPosition - pump.direction * 28, 4, 3.5, 2, 0, 0, Math.PI * 2);
+      context.ellipse(waterPosition, 0, 5.5, 3.5, 0, 0, Math.PI * 2);
       context.fill();
+      context.stroke();
+      }
     }
 
     context.restore();
@@ -636,10 +728,14 @@
     context.fillStyle = pump.direction === 0 ? "#dce6d7" : "#ffe1a3";
     context.font = "700 12px system-ui, sans-serif";
     context.fillText(directionLabel, panelX + 34, panelY + 28);
+    context.textAlign = "right";
+    context.fillStyle = "#8ed1bc";
+    context.font = "600 10px system-ui, sans-serif";
+    context.fillText(`WATER ${Math.round(reservoirLevel * 100)}%`, panelX + 242, panelY + 20);
   }
 
   function drawPlayer() {
-    const walking = pressedKeys.size > 0;
+    const walking = playerMoving;
     const interactionProgress = player.interaction
       ? 1 - player.interactionTime / player.interactionDuration
       : 0;
@@ -770,6 +866,7 @@
 
   function render() {
     context.drawImage(sceneCanvas, 0, 0);
+    drawReservoir();
 
     const flicker = 0.88 + Math.sin(gameTime * 5.2) * 0.06
       + Math.sin(gameTime * 9.1) * 0.035;
