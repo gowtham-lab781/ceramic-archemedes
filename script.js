@@ -6,6 +6,7 @@
   const STEP_SECONDS = 1 / 60;
   const MAX_FRAME_SECONDS = 0.1;
   const MAX_PIXEL_RATIO = 2;
+  const MOVE_SPEED = 175;
 
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d", { alpha: false });
@@ -23,6 +24,20 @@
   let animationFrame = 0;
   let resizeFrame = 0;
   let gameTime = 0;
+  const pressedKeys = new Set();
+  const player = {
+    x: 275,
+    y: 469,
+    facing: 1,
+    walkCycle: 0,
+    interactionTime: 0,
+    interactionDuration: 0.72,
+    interaction: null
+  };
+  const interactionStations = [
+    { x: 260, y: 469, label: "Shape clay" },
+    { x: 480, y: 469, label: "Tend the kiln" }
+  ];
 
   function resizeCanvas() {
     resizeFrame = 0;
@@ -370,8 +385,227 @@
 
   drawEnvironment(sceneContext);
 
+  function getNearbyStation() {
+    let nearest = null;
+    let nearestDistance = Infinity;
+
+    for (const station of interactionStations) {
+      const distance = Math.hypot(player.x - station.x, player.y - station.y);
+      if (distance < nearestDistance) {
+        nearest = station;
+        nearestDistance = distance;
+      }
+    }
+
+    return nearestDistance <= 76 ? nearest : null;
+  }
+
+  function interact() {
+    const station = getNearbyStation();
+    if (!station) {
+      return;
+    }
+
+    player.facing = station.x >= player.x ? 1 : -1;
+    player.interaction = station;
+    player.interactionTime = player.interactionDuration;
+  }
+
+  function handleKeyDown(event) {
+    const key = event.key.toLowerCase();
+    if (
+      key === "arrowup" || key === "arrowdown"
+      || key === "arrowleft" || key === "arrowright"
+      || event.code === "Space"
+    ) {
+      event.preventDefault();
+    }
+
+    if (key === "e" || event.code === "Space") {
+      if (!event.repeat) {
+        interact();
+      }
+      return;
+    }
+
+    if (
+      key === "w" || key === "a" || key === "s" || key === "d"
+      || key.startsWith("arrow")
+    ) {
+      pressedKeys.add(key);
+    }
+  }
+
+  function handleKeyUp(event) {
+    pressedKeys.delete(event.key.toLowerCase());
+  }
+
   function update(deltaSeconds) {
     gameTime += deltaSeconds;
+
+    const horizontal =
+      Number(pressedKeys.has("d") || pressedKeys.has("arrowright"))
+      - Number(pressedKeys.has("a") || pressedKeys.has("arrowleft"));
+    const vertical =
+      Number(pressedKeys.has("s") || pressedKeys.has("arrowdown"))
+      - Number(pressedKeys.has("w") || pressedKeys.has("arrowup"));
+    const length = Math.hypot(horizontal, vertical) || 1;
+    const moving = horizontal !== 0 || vertical !== 0;
+
+    if (moving) {
+      player.x = Math.max(
+        34,
+        Math.min(GAME_WIDTH - 34, player.x + (horizontal / length) * MOVE_SPEED * deltaSeconds)
+      );
+      player.y = Math.max(
+        438,
+        Math.min(474, player.y + (vertical / length) * MOVE_SPEED * deltaSeconds)
+      );
+      if (horizontal !== 0) {
+        player.facing = Math.sign(horizontal);
+      }
+      player.walkCycle += deltaSeconds * 11;
+      player.interactionTime = 0;
+      player.interaction = null;
+    } else {
+      player.walkCycle *= Math.max(0, 1 - deltaSeconds * 8);
+    }
+
+    if (player.interactionTime > 0) {
+      player.interactionTime = Math.max(0, player.interactionTime - deltaSeconds);
+      if (player.interactionTime === 0) {
+        player.interaction = null;
+      }
+    }
+  }
+
+  function drawPlayer() {
+    const walking = pressedKeys.size > 0;
+    const interactionProgress = player.interaction
+      ? 1 - player.interactionTime / player.interactionDuration
+      : 0;
+    const idleBob = walking ? 0 : Math.sin(gameTime * 2.8) * 1.2;
+    const legSwing = walking ? Math.sin(player.walkCycle) * 5 : 0;
+    const scale = 0.92 + ((player.y - 438) / 36) * 0.08;
+    const x = player.x;
+    const y = player.y + idleBob;
+
+    context.save();
+    context.translate(x, y);
+    context.scale(player.facing * scale, scale);
+
+    context.fillStyle = "rgba(10, 14, 14, 0.43)";
+    context.beginPath();
+    context.ellipse(0, -1, 16, 4, 0, 0, Math.PI * 2);
+    context.fill();
+
+    context.lineCap = "round";
+    context.lineWidth = 6;
+    context.strokeStyle = "#342c2b";
+    context.beginPath();
+    context.moveTo(-5, -19);
+    context.lineTo(-6 - legSwing, -5);
+    context.moveTo(5, -19);
+    context.lineTo(6 + legSwing, -5);
+    context.stroke();
+    context.strokeStyle = "#c17c4d";
+    context.lineWidth = 4;
+    context.beginPath();
+    context.moveTo(-6 - legSwing, -5);
+    context.lineTo(-11 - legSwing, -3);
+    context.moveTo(6 + legSwing, -5);
+    context.lineTo(11 + legSwing, -3);
+    context.stroke();
+
+    context.fillStyle = "#305b5b";
+    context.beginPath();
+    context.moveTo(-12, -43);
+    context.quadraticCurveTo(-15, -36, -13, -22);
+    context.lineTo(-10, -17);
+    context.lineTo(10, -17);
+    context.lineTo(13, -22);
+    context.quadraticCurveTo(15, -36, 12, -43);
+    context.closePath();
+    context.fill();
+    context.fillStyle = "#d2a266";
+    context.fillRect(-12, -25, 24, 3);
+    context.fillStyle = "#e0b779";
+    context.fillRect(-2, -42, 4, 24);
+
+    context.fillStyle = "#bb784c";
+    context.beginPath();
+    context.arc(0, -51, 8, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#282729";
+    context.beginPath();
+    context.arc(0, -54, 8.5, Math.PI, Math.PI * 2);
+    context.quadraticCurveTo(10, -53, 7, -48);
+    context.quadraticCurveTo(3, -52, -7, -49);
+    context.closePath();
+    context.fill();
+    context.fillStyle = "#f0d39b";
+    context.fillRect(4, -52, 2, 2);
+
+    const armSwing = walking ? Math.cos(player.walkCycle) * 5 : 0;
+    context.strokeStyle = "#bb784c";
+    context.lineWidth = 5;
+    context.beginPath();
+    context.moveTo(-11, -39);
+    context.lineTo(-15, -29 - armSwing);
+    context.lineTo(-13, -23 - armSwing);
+    context.stroke();
+
+    context.beginPath();
+    context.moveTo(11, -39);
+    if (player.interaction) {
+      const reach = Math.sin(Math.min(1, interactionProgress * 1.35) * Math.PI / 2);
+      context.lineTo(17 + 10 * reach, -34);
+      context.lineTo(23 + 15 * reach, -34);
+    } else {
+      context.lineTo(15, -29 + armSwing);
+      context.lineTo(13, -23 + armSwing);
+    }
+    context.stroke();
+    context.restore();
+
+    if (player.interaction) {
+      const handX = x + player.facing * (23 + 15 * Math.sin(
+        Math.min(1, interactionProgress * 1.35) * Math.PI / 2
+      ) * scale);
+      const handY = y - 34 * scale;
+      context.fillStyle = "rgba(255, 213, 133, 0.78)";
+      context.beginPath();
+      context.arc(handX, handY, 3 + Math.sin(gameTime * 20) * 1.2, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  function drawControls() {
+    context.fillStyle = "rgba(22, 35, 39, 0.92)";
+    context.fillRect(700, 16, 224, 40);
+    context.strokeStyle = "rgba(201, 156, 98, 0.8)";
+    context.lineWidth = 1;
+    context.strokeRect(700.5, 16.5, 223, 39);
+    context.fillStyle = "#f0d39b";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.font = "600 11px system-ui, sans-serif";
+    context.fillText("MOVE  WASD / ARROWS     E  INTERACT", 812, 37);
+
+    const station = getNearbyStation();
+    if (station) {
+      const label = `E  ${station.label}`;
+      context.font = "600 12px system-ui, sans-serif";
+      const width = context.measureText(label).width + 24;
+      const hintX = Math.max(12, Math.min(GAME_WIDTH - width - 12, player.x - width / 2));
+      const hintY = Math.max(107, player.y - 88);
+      context.fillStyle = "rgba(22, 35, 39, 0.94)";
+      context.fillRect(hintX, hintY, width, 27);
+      context.strokeStyle = "#d7ad71";
+      context.strokeRect(hintX + 0.5, hintY + 0.5, width - 1, 26);
+      context.fillStyle = "#f5dfb0";
+      context.fillText(label, hintX + width / 2, hintY + 14);
+    }
   }
 
   function render() {
@@ -408,6 +642,9 @@
     context.closePath();
     context.fill();
     context.restore();
+
+    drawPlayer();
+    drawControls();
   }
 
   function gameLoop(timestamp) {
@@ -446,6 +683,9 @@
   }
 
   window.addEventListener("resize", scheduleResize, { passive: true });
+  window.addEventListener("keydown", handleKeyDown);
+  window.addEventListener("keyup", handleKeyUp);
+  window.addEventListener("blur", () => pressedKeys.clear());
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stop();
