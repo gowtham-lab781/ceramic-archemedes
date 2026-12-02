@@ -21,8 +21,12 @@
   sceneCanvas.width = GAME_WIDTH;
   sceneCanvas.height = GAME_HEIGHT;
   const sceneContext = sceneCanvas.getContext("2d", { alpha: false });
+  const lightingCanvas = document.createElement("canvas");
+  lightingCanvas.width = GAME_WIDTH;
+  lightingCanvas.height = GAME_HEIGHT;
+  const lightingContext = lightingCanvas.getContext("2d");
 
-  if (!context || !sceneContext) {
+  if (!context || !sceneContext || !lightingContext) {
     throw new Error("Unable to create the game canvas rendering context.");
   }
 
@@ -972,6 +976,79 @@
     context.fillRect(meterX, meterY, meterWidth * taskProgress, 5);
   }
 
+  function drawLighting() {
+    const originX = 480;
+    const originY = 82;
+    const radius = 700;
+    const halfAngle = 0.27;
+    const angle = Math.PI / 2 + Math.sin(gameTime * 0.32) * 0.95;
+    const startAngle = angle - halfAngle;
+    const endAngle = angle + halfAngle;
+
+    lightingContext.save();
+    lightingContext.globalCompositeOperation = "source-over";
+    lightingContext.fillStyle = "rgba(5, 9, 15, 0.7)";
+    lightingContext.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    lightingContext.globalCompositeOperation = "destination-out";
+    const reveal = lightingContext.createRadialGradient(
+      originX,
+      originY,
+      18,
+      originX,
+      originY,
+      radius
+    );
+    reveal.addColorStop(0, "rgba(0, 0, 0, 0.98)");
+    reveal.addColorStop(0.82, "rgba(0, 0, 0, 0.93)");
+    reveal.addColorStop(1, "rgba(0, 0, 0, 0.74)");
+    lightingContext.fillStyle = reveal;
+    lightingContext.beginPath();
+    lightingContext.moveTo(originX, originY);
+    lightingContext.arc(originX, originY, radius, startAngle, endAngle);
+    lightingContext.closePath();
+    lightingContext.fill();
+
+    const featherSteps = 12;
+    const featherAngle = 0.006;
+    lightingContext.fillStyle = "#000";
+    for (let step = 1; step <= featherSteps; step += 1) {
+      const softAngle = halfAngle + step * featherAngle;
+      lightingContext.globalAlpha = 0.13;
+      lightingContext.beginPath();
+      lightingContext.moveTo(originX, originY);
+      lightingContext.arc(
+        originX,
+        originY,
+        radius,
+        angle - softAngle,
+        angle + softAngle
+      );
+      lightingContext.closePath();
+      lightingContext.fill();
+    }
+    lightingContext.restore();
+
+    context.drawImage(lightingCanvas, 0, 0);
+  }
+
+  function drawSpotlightFixture() {
+    const glow = context.createRadialGradient(480, 82, 2, 480, 82, 32);
+    glow.addColorStop(0, "rgba(255, 219, 151, 0.85)");
+    glow.addColorStop(1, "rgba(255, 183, 96, 0)");
+    context.fillStyle = glow;
+    context.fillRect(448, 50, 64, 64);
+
+    context.fillStyle = "#29343a";
+    context.fillRect(475, 62, 10, 15);
+    context.fillStyle = "#b98b55";
+    context.fillRect(472, 74, 16, 5);
+    context.fillStyle = "#f4d18e";
+    context.beginPath();
+    context.arc(480, 82, 5, 0, Math.PI * 2);
+    context.fill();
+  }
+
   function drawPlayer() {
     const walking = playerMoving;
     const interactionProgress = player.interaction
@@ -1140,6 +1217,8 @@
 
     drawPump();
     drawPlayer();
+    drawLighting();
+    drawSpotlightFixture();
     drawPumpStatus();
     drawObjectiveHud();
     drawControls();
