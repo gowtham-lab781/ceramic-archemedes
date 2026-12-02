@@ -1,0 +1,34 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  min-width: 320px;
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #080b10;
+  color: #dce6f2;
+  font-family: system-ui, sans-serif;
+}
+
+.game-shell {
+  width: min(100vw, 177.7778vh);
+  max-height: 100vh;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #10151c;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
