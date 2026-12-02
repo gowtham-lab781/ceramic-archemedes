@@ -24,6 +24,7 @@
       crackWarningSeconds: 2.8,
       crackActiveSeconds: 2.2,
       crackCooldownSeconds: 4.2,
+      thermalCracksEnabled: false,
       unlockCondition: "Available from the start"
     },
     {
@@ -38,6 +39,7 @@
       crackWarningSeconds: 2.4,
       crackActiveSeconds: 2.8,
       crackCooldownSeconds: 3.8,
+      thermalCracksEnabled: true,
       unlockCondition: "Complete Kiln's First Flow"
     },
     {
@@ -52,6 +54,7 @@
       crackWarningSeconds: 2.2,
       crackActiveSeconds: 3.2,
       crackCooldownSeconds: 3.3,
+      thermalCracksEnabled: true,
       unlockCondition: "Complete Glazed Aqueduct"
     }
   ];
@@ -138,12 +141,13 @@
   let parcelSpawnTimer = 0;
   let reservoirLevel = LEVELS[0].initialWater;
   let reservoirRipple = 0;
-  let thermalHazardState = "warning";
+  let thermalHazardState = "inactive";
   let currentLevelIndex = 0;
   let unlockedLevelCount = loadUnlockedLevelCount();
   let selectedLevelIndex = unlockedLevelCount - 1;
   let gameScreen = "levelSelect";
   let returnToGame = false;
+  let levelOneTutorialStep = 0;
 
   function resizeCanvas() {
     resizeFrame = 0;
@@ -728,7 +732,8 @@
     playerMoving = false;
     gameTime = 0;
     accumulator = 0;
-    thermalHazardState = "warning";
+    thermalHazardState = level.thermalCracksEnabled ? "warning" : "inactive";
+    levelOneTutorialStep = 0;
     pressedKeys.clear();
     returnToGame = false;
     gameScreen = "playing";
@@ -836,15 +841,19 @@
 
     const level = LEVELS[currentLevelIndex];
     gameTime += deltaSeconds;
-    const crackCycleSeconds =
-      level.crackWarningSeconds + level.crackActiveSeconds + level.crackCooldownSeconds;
-    const crackCycleTime = gameTime % crackCycleSeconds;
     const previousHazardState = thermalHazardState;
-    thermalHazardState = crackCycleTime < level.crackWarningSeconds
-      ? "warning"
-      : crackCycleTime < level.crackWarningSeconds + level.crackActiveSeconds
-        ? "active"
-        : "cooldown";
+    if (level.thermalCracksEnabled) {
+      const crackCycleSeconds =
+        level.crackWarningSeconds + level.crackActiveSeconds + level.crackCooldownSeconds;
+      const crackCycleTime = gameTime % crackCycleSeconds;
+      thermalHazardState = crackCycleTime < level.crackWarningSeconds
+        ? "warning"
+        : crackCycleTime < level.crackWarningSeconds + level.crackActiveSeconds
+          ? "active"
+          : "cooldown";
+    } else {
+      thermalHazardState = "inactive";
+    }
     if (
       thermalHazardState === "active"
       && previousHazardState !== "active"
@@ -859,6 +868,13 @@
       : 0;
     pump.rotation = (pump.rotation + pump.direction * deltaSeconds * 2.8)
       % (Math.PI * 2);
+    if (currentLevelIndex === 0) {
+      if (pump.direction === 1) {
+        levelOneTutorialStep = 1;
+      } else if (pump.direction === -1) {
+        levelOneTutorialStep = 2;
+      }
+    }
 
     if (pump.direction === 1 && reservoirLevel < level.targetWater) {
       if (waterParcels.length < MAX_WATER_PARCELS) {
@@ -1330,6 +1346,10 @@
   }
 
   function drawThermalCrack() {
+    if (!LEVELS[currentLevelIndex].thermalCracksEnabled) {
+      return;
+    }
+
     const active = thermalHazardState === "active";
     const warning = thermalHazardState === "warning";
     const intensity = active
@@ -1570,6 +1590,37 @@
       context.fillStyle = "#f5dfb0";
       context.fillText(label, hintX + width / 2, hintY + 14);
     }
+  }
+
+  function drawLevelOneTutorial() {
+    if (gameScreen !== "playing" || currentLevelIndex !== 0) {
+      return;
+    }
+
+    const prompts = [
+      "Press R to lift water; use Shift+R to reverse.",
+      "Clockwise lifts water. Hold R to fill the cistern.",
+      "Counter-clockwise reverses flow. Hold Shift+R to send parcels down."
+    ];
+    context.save();
+    context.fillStyle = "rgba(22, 35, 39, 0.96)";
+    context.fillRect(300, 75, 360, 92);
+    context.strokeStyle = "rgba(232, 190, 117, 0.9)";
+    context.lineWidth = 1;
+    context.strokeRect(300.5, 75.5, 359, 91);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillStyle = "#e5bd79";
+    context.font = "700 10px system-ui, sans-serif";
+    context.fillText("PUMP TRAINING  |  LEVEL 1", 480, 90);
+    context.fillStyle = "#f4e3c2";
+    context.font = "600 10px system-ui, sans-serif";
+    context.fillText("R: CLOCKWISE - LIFT PARCELS", 480, 110);
+    context.fillText("SHIFT+R: COUNTER-CLOCKWISE - REVERSE", 480, 128);
+    context.fillStyle = "#a9d8c0";
+    context.font = "9px system-ui, sans-serif";
+    context.fillText(prompts[levelOneTutorialStep], 480, 151);
+    context.restore();
   }
 
   function getLevelCardBounds(index) {
@@ -1813,6 +1864,7 @@
     drawPumpStatus();
     drawObjectiveHud();
     drawControls();
+    drawLevelOneTutorial();
     if (gameScreen === "levelSelect") {
       drawLevelSelection();
     } else if (gameScreen === "levelComplete") {
