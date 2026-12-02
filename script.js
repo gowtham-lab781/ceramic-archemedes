@@ -14,6 +14,12 @@
   const LEVEL_NUMBER = 1;
   const INITIAL_RESERVOIR_LEVEL = 0.2;
   const OBJECTIVE_TEXT = "Fill the upper cistern";
+  const CRACK_WARNING_SECONDS = 2.8;
+  const CRACK_ACTIVE_SECONDS = 2.2;
+  const CRACK_COOLDOWN_SECONDS = 4.2;
+  const CRACK_CYCLE_SECONDS =
+    CRACK_WARNING_SECONDS + CRACK_ACTIVE_SECONDS + CRACK_COOLDOWN_SECONDS;
+  const CRACK_COLLISION_RADIUS = 13;
 
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d", { alpha: false });
@@ -44,7 +50,8 @@
     walkCycle: 0,
     interactionTime: 0,
     interactionDuration: 0.72,
-    interaction: null
+    interaction: null,
+    heatFlash: 0
   };
   const interactionStations = [
     { x: 260, y: 469, label: "Shape clay" },
@@ -60,6 +67,22 @@
   };
   const platforms = [
     { left: 45, top: 438, right: 920, bottom: 476 }
+  ];
+  const thermalCrackPoints = [
+    { x: 45, y: 462 },
+    { x: 115, y: 453 },
+    { x: 185, y: 467 },
+    { x: 255, y: 455 },
+    { x: 325, y: 469 },
+    { x: 395, y: 456 },
+    { x: 465, y: 466 },
+    { x: 535, y: 453 },
+    { x: 605, y: 468 },
+    { x: 675, y: 455 },
+    { x: 745, y: 469 },
+    { x: 815, y: 456 },
+    { x: 885, y: 467 },
+    { x: 920, y: 459 }
   ];
   const environmentColliders = [
     { left: 48, top: 203, right: 250, bottom: 431 },
@@ -80,6 +103,7 @@
   let parcelSpawnTimer = 0;
   let reservoirLevel = INITIAL_RESERVOIR_LEVEL;
   let reservoirRipple = 0;
+  let thermalHazardState = "warning";
 
   function resizeCanvas() {
     resizeFrame = 0;
@@ -472,6 +496,40 @@
       && first.bottom > second.top;
   }
 
+  function distanceSquaredToSegment(x, y, start, end) {
+    const deltaX = end.x - start.x;
+    const deltaY = end.y - start.y;
+    const lengthSquared = deltaX * deltaX + deltaY * deltaY;
+    const projection = Math.max(
+      0,
+      Math.min(1, ((x - start.x) * deltaX + (y - start.y) * deltaY) / lengthSquared)
+    );
+    const nearestX = start.x + projection * deltaX;
+    const nearestY = start.y + projection * deltaY;
+    const offsetX = x - nearestX;
+    const offsetY = y - nearestY;
+    return offsetX * offsetX + offsetY * offsetY;
+  }
+
+  function distanceSquaredToThermalCrack(x, y) {
+    let nearestDistance = Infinity;
+    const footY = y - 2;
+
+    for (let i = 0; i < thermalCrackPoints.length - 1; i += 1) {
+      nearestDistance = Math.min(
+        nearestDistance,
+        distanceSquaredToSegment(x, footY, thermalCrackPoints[i], thermalCrackPoints[i + 1])
+      );
+    }
+
+    return nearestDistance;
+  }
+
+  function playerTouchesThermalCrack(x, y) {
+    return distanceSquaredToThermalCrack(x, y)
+      <= CRACK_COLLISION_RADIUS * CRACK_COLLISION_RADIUS;
+  }
+
   function aabbIntersectsPump(bounds) {
     const directionX = Math.cos(pump.angle);
     const directionY = Math.sin(pump.angle);
@@ -532,10 +590,26 @@
 
   function playerCanOccupy(x, y) {
     const bounds = getPlayerBounds(x, y);
-    return playerHasPlatformSupport(x, y)
-      && !environmentColliders.some(object => aabbIntersects(bounds, object))
-      && !aabbIntersectsPump(bounds)
-      && !waterParcels.some(parcel => aabbIntersects(bounds, getParcelBounds(parcel)));
+    const collidesWithSolid = !playerHasPlatformSupport(x, y)
+      || environmentColliders.some(object => aabbIntersects(bounds, object))
+      || aabbIntersectsPump(bounds)
+      || waterParcels.some(parcel => aabbIntersects(bounds, getParcelBounds(parcel)));
+
+    if (collidesWithSolid) {
+      return false;
+    }
+
+    if (
+      thermalHazardState === "active"
+      && playerTouchesThermalCrack(x, y)
+    ) {
+      const currentDistance = distanceSquaredToThermalCrack(player.x, player.y);
+      const nextDistance = distanceSquaredToThermalCrack(x, y);
+      return playerTouchesThermalCrack(player.x, player.y)
+        && nextDistance > currentDistance;
+    }
+
+    return true;
   }
 
   function getNearbyStation() {
@@ -596,6 +670,22 @@
 
   function update(deltaSeconds) {
     gameTime += deltaSeconds;
+    const crackCycleTime = gameTime % CRACK_CYCLE_SECONDS;
+    const previousHazardState = thermalHazardState;
+    thermalHazardState = crackCycleTime < CRACK_WARNING_SECONDS
+      ? "warning"
+      : crackCycleTime < CRACK_WARNING_SECONDS + CRACK_ACTIVE_SECONDS
+        ? "active"
+        : "cooldown";
+    if (
+      thermalHazardState === "active"
+      && previousHazardState !== "active"
+      && playerTouchesThermalCrack(player.x, player.y)
+    ) {
+      player.heatFlash = 0.55;
+    }
+    player.heatFlash = Math.max(0, player.heatFlash - deltaSeconds);
+
     pump.direction = pressedKeys.has("r")
       ? (pressedKeys.has("shift") ? -1 : 1)
       : 0;
@@ -665,6 +755,11 @@
         if (playerCanOccupy(nextX, player.y)) {
           player.x = nextX;
           moved = true;
+        } else if (
+          thermalHazardState === "active"
+          && playerTouchesThermalCrack(nextX, player.y)
+        ) {
+          player.heatFlash = Math.max(player.heatFlash, 0.18);
         }
       }
 
@@ -676,6 +771,11 @@
         if (playerCanOccupy(player.x, nextY)) {
           player.y = nextY;
           moved = true;
+        } else if (
+          thermalHazardState === "active"
+          && playerTouchesThermalCrack(player.x, nextY)
+        ) {
+          player.heatFlash = Math.max(player.heatFlash, 0.18);
         }
       }
       if (horizontal !== 0) {
@@ -1049,6 +1149,118 @@
     context.fill();
   }
 
+  function drawThermalCrack() {
+    const active = thermalHazardState === "active";
+    const warning = thermalHazardState === "warning";
+    const intensity = active
+      ? 0.78 + Math.sin(gameTime * 13) * 0.18
+      : warning
+        ? 0.45 + (Math.sin(gameTime * 8) + 1) * 0.18
+        : 0.3;
+
+    context.save();
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.beginPath();
+    for (let i = 0; i < thermalCrackPoints.length; i += 1) {
+      const point = thermalCrackPoints[i];
+      const shimmer = active
+        ? Math.sin(gameTime * 5 + i * 1.7) * 1.6
+        : warning
+          ? Math.sin(gameTime * 3 + i * 1.2) * 0.8
+          : 0;
+      if (i === 0) {
+        context.moveTo(point.x, point.y + shimmer);
+      } else {
+        context.lineTo(point.x, point.y + shimmer);
+      }
+    }
+
+    context.strokeStyle = "rgba(23, 18, 18, 0.82)";
+    context.lineWidth = active ? 9 : 6;
+    context.stroke();
+
+    if (active || warning) {
+      context.shadowColor = active
+        ? `rgba(255, 67, 25, ${intensity})`
+        : `rgba(255, 159, 62, ${intensity})`;
+      context.shadowBlur = active ? 18 : 10;
+      context.strokeStyle = active
+        ? `rgba(255, 83, 30, ${intensity})`
+        : `rgba(255, 176, 76, ${intensity})`;
+      context.lineWidth = active ? 5 : 2.5;
+      context.stroke();
+      context.shadowBlur = 0;
+      if (active) {
+        context.strokeStyle = `rgba(255, 224, 137, ${intensity})`;
+        context.lineWidth = 1.5;
+        context.stroke();
+      }
+
+      for (let i = 2; i < thermalCrackPoints.length - 1; i += 3) {
+        const point = thermalCrackPoints[i];
+        context.beginPath();
+        context.moveTo(point.x, point.y);
+        context.lineTo(point.x + (i % 2 ? -10 : 10), point.y - (i % 2 ? 7 : 6));
+        context.strokeStyle = active
+          ? `rgba(255, 161, 67, ${intensity})`
+          : `rgba(255, 190, 101, ${intensity * 0.8})`;
+        context.lineWidth = active ? 2 : 1;
+        context.stroke();
+      }
+    } else {
+      context.strokeStyle = "rgba(132, 83, 58, 0.48)";
+      context.lineWidth = 2;
+      context.stroke();
+    }
+    context.restore();
+
+    if (active || warning) {
+      const label = active ? "THERMAL CRACKS ACTIVE" : "HEAT RISING - STAY CLEAR";
+      const panelX = 360;
+      const panelY = 96;
+      context.save();
+      context.globalAlpha = 0.78 + intensity * 0.22;
+      context.fillStyle = "rgba(35, 22, 18, 0.94)";
+      context.fillRect(panelX, panelY, 240, 24);
+      context.strokeStyle = active ? "#ff7544" : "#e4ae62";
+      context.lineWidth = 1;
+      context.strokeRect(panelX + 0.5, panelY + 0.5, 239, 23);
+      context.fillStyle = active ? "#ff8653" : "#e9c27f";
+      context.beginPath();
+      context.moveTo(panelX + 13, panelY + 6);
+      context.lineTo(panelX + 19, panelY + 18);
+      context.lineTo(panelX + 7, panelY + 18);
+      context.closePath();
+      context.fill();
+      context.fillStyle = "#39241c";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.font = "700 9px system-ui, sans-serif";
+      context.fillText("!", panelX + 13, panelY + 14);
+      context.fillStyle = active ? "#ffd0a0" : "#f1d8a5";
+      context.font = "700 10px system-ui, sans-serif";
+      context.fillText(label, panelX + 132, panelY + 13);
+      context.restore();
+    }
+
+    if (active && player.heatFlash > 0) {
+      context.strokeStyle = `rgba(255, 119, 43, ${Math.min(1, player.heatFlash * 2)})`;
+      context.lineWidth = 2;
+      context.beginPath();
+      context.ellipse(
+        player.x,
+        player.y - 3,
+        16 + (0.55 - player.heatFlash) * 14,
+        7 + (0.55 - player.heatFlash) * 5,
+        0,
+        0,
+        Math.PI * 2
+      );
+      context.stroke();
+    }
+  }
+
   function drawPlayer() {
     const walking = playerMoving;
     const interactionProgress = player.interaction
@@ -1218,6 +1430,7 @@
     drawPump();
     drawPlayer();
     drawLighting();
+    drawThermalCrack();
     drawSpotlightFixture();
     drawPumpStatus();
     drawObjectiveHud();
