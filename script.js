@@ -38,6 +38,14 @@
     { x: 260, y: 469, label: "Shape clay" },
     { x: 480, y: 469, label: "Tend the kiln" }
   ];
+  const pump = {
+    rotation: 0,
+    direction: 0,
+    length: 235,
+    x: 708,
+    y: 470,
+    angle: Math.atan2(-214, 98)
+  };
 
   function resizeCanvas() {
     resizeFrame = 0;
@@ -431,6 +439,7 @@
     if (
       key === "w" || key === "a" || key === "s" || key === "d"
       || key.startsWith("arrow")
+      || key === "r" || key === "shift"
     ) {
       pressedKeys.add(key);
     }
@@ -442,6 +451,11 @@
 
   function update(deltaSeconds) {
     gameTime += deltaSeconds;
+    pump.direction = pressedKeys.has("r")
+      ? (pressedKeys.has("shift") ? -1 : 1)
+      : 0;
+    pump.rotation = (pump.rotation + pump.direction * deltaSeconds * 2.8)
+      % (Math.PI * 2);
 
     const horizontal =
       Number(pressedKeys.has("d") || pressedKeys.has("arrowright"))
@@ -477,6 +491,151 @@
         player.interaction = null;
       }
     }
+  }
+
+  function drawPump() {
+    context.save();
+    context.translate(pump.x, pump.y);
+    context.rotate(pump.angle);
+    context.lineCap = "round";
+    context.lineJoin = "round";
+
+    context.strokeStyle = "#392f2a";
+    context.lineWidth = 39;
+    context.beginPath();
+    context.moveTo(0, 0);
+    context.lineTo(pump.length, 0);
+    context.stroke();
+    context.strokeStyle = "#b68a58";
+    context.lineWidth = 33;
+    context.stroke();
+    context.strokeStyle = "#273d3d";
+    context.lineWidth = 25;
+    context.stroke();
+
+    context.beginPath();
+    context.rect(0, -11, pump.length, 22);
+    context.clip();
+    const channel = context.createLinearGradient(0, -12, 0, 12);
+    channel.addColorStop(0, "#54746a");
+    channel.addColorStop(0.42, "#18292b");
+    channel.addColorStop(1, "#101c20");
+    context.fillStyle = channel;
+    context.fillRect(0, -12, pump.length, 24);
+
+    context.strokeStyle = "#d1a263";
+    context.lineWidth = 6;
+    context.beginPath();
+    context.moveTo(2, 0);
+    context.lineTo(pump.length - 2, 0);
+    context.stroke();
+    context.strokeStyle = "#e0b778";
+    context.lineWidth = 4;
+    const ribSpacing = 23;
+    const ribOffset = ((pump.rotation * 22) % ribSpacing + ribSpacing) % ribSpacing;
+    for (let position = 8 + ribOffset; position < pump.length; position += ribSpacing) {
+      context.beginPath();
+      context.moveTo(position - 9, -11);
+      context.lineTo(position + 9, 11);
+      context.stroke();
+    }
+
+    if (pump.direction !== 0) {
+      const travel = (gameTime * 62) % (pump.length - 28);
+      const waterPosition = pump.direction > 0
+        ? 16 + travel
+        : pump.length - 16 - travel;
+      context.fillStyle = "rgba(102, 211, 190, 0.8)";
+      context.beginPath();
+      context.ellipse(waterPosition, -3, 5, 2.5, 0, 0, Math.PI * 2);
+      context.ellipse(waterPosition - pump.direction * 28, 4, 3.5, 2, 0, 0, Math.PI * 2);
+      context.fill();
+    }
+
+    context.restore();
+
+    context.strokeStyle = "#d3a464";
+    context.lineWidth = 5;
+    context.beginPath();
+    context.moveTo(pump.x + 23, pump.y - 7);
+    context.lineTo(pump.x + 23, pump.y + 13);
+    context.lineTo(pump.x + 4, pump.y + 13);
+    context.stroke();
+    context.fillStyle = "#274448";
+    context.beginPath();
+    context.ellipse(pump.x + 3, pump.y + 12, 23, 8, 0, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#c99b60";
+    context.lineWidth = 2;
+    context.stroke();
+
+    const headX = pump.x + Math.cos(pump.angle) * pump.length;
+    const headY = pump.y + Math.sin(pump.angle) * pump.length;
+    context.fillStyle = "#3b3730";
+    context.beginPath();
+    context.arc(headX, headY, 18, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#e0b778";
+    context.lineWidth = 3;
+    context.stroke();
+    context.fillStyle = "#a76d45";
+    context.beginPath();
+    context.arc(headX, headY, 5, 0, Math.PI * 2);
+    context.fill();
+
+    const crankAngle = pump.rotation;
+    const crankX = headX + Math.cos(crankAngle) * 13;
+    const crankY = headY + Math.sin(crankAngle) * 13;
+    context.strokeStyle = "#f0c77c";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(headX, headY);
+    context.lineTo(crankX, crankY);
+    context.stroke();
+    context.fillStyle = "#f0c77c";
+    context.beginPath();
+    context.arc(crankX, crankY, 4, 0, Math.PI * 2);
+    context.fill();
+  }
+
+  function drawPumpStatus() {
+    const panelX = 38;
+    const panelY = 16;
+    context.fillStyle = "rgba(22, 35, 39, 0.92)";
+    context.fillRect(panelX, panelY, 250, 40);
+    context.strokeStyle = "rgba(201, 156, 98, 0.8)";
+    context.lineWidth = 1;
+    context.strokeRect(panelX + 0.5, panelY + 0.5, 249, 39);
+
+    context.strokeStyle = pump.direction === 0 ? "#a99c83" : "#f0c77c";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(panelX + 17, panelY + 20, 9, -Math.PI * 0.75, Math.PI * 0.75);
+    context.stroke();
+    const tipAngle = pump.direction < 0 ? -Math.PI * 0.75 : Math.PI * 0.75;
+    const tipX = panelX + 17 + Math.cos(tipAngle) * 9;
+    const tipY = panelY + 20 + Math.sin(tipAngle) * 9;
+    context.fillStyle = pump.direction === 0 ? "#a99c83" : "#f0c77c";
+    context.beginPath();
+    context.moveTo(tipX, tipY);
+    context.lineTo(tipX - 5, tipY - 2);
+    context.lineTo(tipX - 2, tipY - 6);
+    context.closePath();
+    context.fill();
+
+    const directionLabel = pump.direction === 1
+      ? "CLOCKWISE"
+      : pump.direction === -1
+        ? "COUNTER-CLOCKWISE"
+        : "IDLE";
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillStyle = "#d8b67e";
+    context.font = "600 9px system-ui, sans-serif";
+    context.fillText("ARCHIMEDES SCREW", panelX + 34, panelY + 12);
+    context.fillStyle = pump.direction === 0 ? "#dce6d7" : "#ffe1a3";
+    context.font = "700 12px system-ui, sans-serif";
+    context.fillText(directionLabel, panelX + 34, panelY + 28);
   }
 
   function drawPlayer() {
@@ -589,8 +748,9 @@
     context.fillStyle = "#f0d39b";
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.font = "600 11px system-ui, sans-serif";
-    context.fillText("MOVE  WASD / ARROWS     E  INTERACT", 812, 37);
+    context.font = "600 10px system-ui, sans-serif";
+    context.fillText("MOVE  WASD / ARROWS", 812, 27);
+    context.fillText("PUMP  R / SHIFT+R    E  INTERACT", 812, 44);
 
     const station = getNearbyStation();
     if (station) {
@@ -643,7 +803,9 @@
     context.fill();
     context.restore();
 
+    drawPump();
     drawPlayer();
+    drawPumpStatus();
     drawControls();
   }
 
