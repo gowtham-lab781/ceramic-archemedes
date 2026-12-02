@@ -51,6 +51,24 @@
     y: 470,
     angle: Math.atan2(-214, 98)
   };
+  const platforms = [
+    { left: 45, top: 438, right: 920, bottom: 476 }
+  ];
+  const environmentColliders = [
+    { left: 48, top: 203, right: 250, bottom: 431 },
+    { left: 297, top: 170, right: 402, bottom: 426 },
+    { left: 558, top: 170, right: 668, bottom: 426 },
+    { left: 402, top: 170, right: 558, bottom: 305 },
+    { left: 97, top: 369, right: 141, bottom: 420 },
+    { left: 196, top: 383, right: 230, bottom: 421 },
+    { left: 740, top: 381, right: 766, bottom: 421 },
+    { left: 834, top: 368, right: 874, bottom: 421 },
+    { left: 723, top: 57, right: 901, bottom: 190 }
+  ];
+  const pumpOutletBounds = { left: 800, top: 181, right: 812, bottom: 256 };
+  const cisternInletBounds = { left: 798, top: 171, right: 820, bottom: 190 };
+  const PUMP_HALF_WIDTH = 18;
+  const PUMP_OUTLET_LENGTH = 75;
   const waterParcels = [];
   let parcelSpawnTimer = 0;
   let reservoirLevel = 0.2;
@@ -399,6 +417,120 @@
 
   drawEnvironment(sceneContext);
 
+  function getPlayerBounds(x = player.x, y = player.y) {
+    return {
+      left: x - 9,
+      top: y - 48,
+      right: x + 9,
+      bottom: y - 1
+    };
+  }
+
+  function getWaterParcelPosition(parcel) {
+    const distance = parcel.progress * (pump.length + PUMP_OUTLET_LENGTH);
+    const directionX = Math.cos(pump.angle);
+    const directionY = Math.sin(pump.angle);
+    const pumpEndX = pump.x + directionX * pump.length;
+    const pumpEndY = pump.y + directionY * pump.length;
+
+    if (distance <= pump.length) {
+      return {
+        x: pump.x + directionX * distance,
+        y: pump.y + directionY * distance,
+        distance
+      };
+    }
+
+    return {
+      x: pumpEndX,
+      y: pumpEndY - (distance - pump.length),
+      distance
+    };
+  }
+
+  function getParcelBounds(parcel) {
+    const position = getWaterParcelPosition(parcel);
+    return {
+      left: position.x - 5,
+      top: position.y - 5,
+      right: position.x + 5,
+      bottom: position.y + 5
+    };
+  }
+
+  function aabbIntersects(first, second) {
+    return first.left < second.right
+      && first.right > second.left
+      && first.top < second.bottom
+      && first.bottom > second.top;
+  }
+
+  function aabbIntersectsPump(bounds) {
+    const directionX = Math.cos(pump.angle);
+    const directionY = Math.sin(pump.angle);
+    const normalX = -directionY;
+    const normalY = directionX;
+    const pumpCenterX = pump.x + directionX * pump.length / 2;
+    const pumpCenterY = pump.y + directionY * pump.length / 2;
+    const playerCenterX = (bounds.left + bounds.right) / 2;
+    const playerCenterY = (bounds.top + bounds.bottom) / 2;
+    const halfWidth = (bounds.right - bounds.left) / 2;
+    const halfHeight = (bounds.bottom - bounds.top) / 2;
+    const centerDeltaX = playerCenterX - pumpCenterX;
+    const centerDeltaY = playerCenterY - pumpCenterY;
+    const axes = [
+      { x: 1, y: 0 },
+      { x: 0, y: 1 },
+      { x: directionX, y: directionY },
+      { x: normalX, y: normalY }
+    ];
+
+    for (const axis of axes) {
+      const distance = Math.abs(centerDeltaX * axis.x + centerDeltaY * axis.y);
+      const playerRadius = halfWidth * Math.abs(axis.x) + halfHeight * Math.abs(axis.y);
+      const pumpRadius = (pump.length / 2)
+        * Math.abs(directionX * axis.x + directionY * axis.y)
+        + PUMP_HALF_WIDTH
+        * Math.abs(normalX * axis.x + normalY * axis.y);
+      if (distance >= playerRadius + pumpRadius) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  function waterParcelIntersectsPump(parcel) {
+    const position = getWaterParcelPosition(parcel);
+    if (position.distance <= pump.length) {
+      return aabbIntersectsPump(getParcelBounds(parcel));
+    }
+    return aabbIntersects(getParcelBounds(parcel), pumpOutletBounds);
+  }
+
+  function playerHasPlatformSupport(x, y) {
+    const feet = {
+      left: x - 9,
+      top: y - 2,
+      right: x + 9,
+      bottom: y
+    };
+    return platforms.some(platform =>
+      feet.left >= platform.left
+      && feet.right <= platform.right
+      && feet.top >= platform.top
+      && feet.bottom <= platform.bottom
+    );
+  }
+
+  function playerCanOccupy(x, y) {
+    const bounds = getPlayerBounds(x, y);
+    return playerHasPlatformSupport(x, y)
+      && !environmentColliders.some(object => aabbIntersects(bounds, object))
+      && !aabbIntersectsPump(bounds)
+      && !waterParcels.some(parcel => aabbIntersects(bounds, getParcelBounds(parcel)));
+  }
+
   function getNearbyStation() {
     let nearest = null;
     let nearestDistance = Infinity;
@@ -479,17 +611,29 @@
 
     for (let i = waterParcels.length - 1; i >= 0; i -= 1) {
       const parcel = waterParcels[i];
+      let nextProgress = parcel.progress;
       if (pump.direction === 1) {
-        parcel.progress += deltaSeconds / PARCEL_TRAVEL_SECONDS;
+        nextProgress += deltaSeconds / PARCEL_TRAVEL_SECONDS;
       } else if (pump.direction === -1) {
-        parcel.progress -= deltaSeconds / PARCEL_TRAVEL_SECONDS;
+        nextProgress -= deltaSeconds / PARCEL_TRAVEL_SECONDS;
       }
 
-      if (parcel.progress >= 1) {
+      if (nextProgress <= 0) {
+        waterParcels.splice(i, 1);
+        continue;
+      }
+
+      const nextParcel = { progress: nextProgress };
+      if (waterParcelIntersectsPump(nextParcel)) {
+        parcel.progress = nextProgress;
+      }
+
+      if (
+        pump.direction === 1
+        && aabbIntersects(getParcelBounds(parcel), cisternInletBounds)
+      ) {
         reservoirLevel = Math.min(1, reservoirLevel + PARCEL_WATER_AMOUNT);
         reservoirRipple = 0.55;
-        waterParcels.splice(i, 1);
-      } else if (parcel.progress <= 0) {
         waterParcels.splice(i, 1);
       }
     }
@@ -503,26 +647,44 @@
       - Number(pressedKeys.has("w") || pressedKeys.has("arrowup"));
     const length = Math.hypot(horizontal, vertical) || 1;
     const moving = horizontal !== 0 || vertical !== 0;
-    playerMoving = moving;
+    let moved = false;
 
     if (moving) {
-      player.x = Math.max(
-        34,
-        Math.min(GAME_WIDTH - 34, player.x + (horizontal / length) * MOVE_SPEED * deltaSeconds)
-      );
-      player.y = Math.max(
-        438,
-        Math.min(474, player.y + (vertical / length) * MOVE_SPEED * deltaSeconds)
-      );
+      if (horizontal !== 0) {
+        const nextX = Math.max(
+          54,
+          Math.min(911, player.x + (horizontal / length) * MOVE_SPEED * deltaSeconds)
+        );
+        if (playerCanOccupy(nextX, player.y)) {
+          player.x = nextX;
+          moved = true;
+        }
+      }
+
+      if (vertical !== 0) {
+        const nextY = Math.max(
+          438,
+          Math.min(474, player.y + (vertical / length) * MOVE_SPEED * deltaSeconds)
+        );
+        if (playerCanOccupy(player.x, nextY)) {
+          player.y = nextY;
+          moved = true;
+        }
+      }
       if (horizontal !== 0) {
         player.facing = Math.sign(horizontal);
       }
-      player.walkCycle += deltaSeconds * 11;
-      player.interactionTime = 0;
-      player.interaction = null;
+      if (moved) {
+        player.walkCycle += deltaSeconds * 11;
+        player.interactionTime = 0;
+        player.interaction = null;
+      } else {
+        player.walkCycle *= Math.max(0, 1 - deltaSeconds * 8);
+      }
     } else {
       player.walkCycle *= Math.max(0, 1 - deltaSeconds * 8);
     }
+    playerMoving = moved;
 
     if (player.interactionTime > 0) {
       player.interactionTime = Math.max(0, player.interactionTime - deltaSeconds);
@@ -636,15 +798,27 @@
       context.strokeStyle = "rgba(218, 255, 220, 0.9)";
       context.lineWidth = 1;
       for (const parcel of waterParcels) {
-      const waterPosition = 12 + parcel.progress * (pump.length - 24);
-      context.beginPath();
-      context.ellipse(waterPosition, 0, 5.5, 3.5, 0, 0, Math.PI * 2);
-      context.fill();
-      context.stroke();
+        const distance = getWaterParcelPosition(parcel).distance;
+        if (distance <= pump.length) {
+          context.beginPath();
+          context.ellipse(distance, 0, 5.5, 3.5, 0, 0, Math.PI * 2);
+          context.fill();
+          context.stroke();
+        }
       }
     }
 
     context.restore();
+
+    for (const parcel of waterParcels) {
+      const position = getWaterParcelPosition(parcel);
+      if (position.distance > pump.length) {
+        context.fillStyle = "#64d3be";
+        context.beginPath();
+        context.ellipse(position.x, position.y, 3.5, 5, 0, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
 
     context.strokeStyle = "#d3a464";
     context.lineWidth = 5;
