@@ -46,6 +46,8 @@
       spotlightDarkness: 0.78,
       spotlightSweepSpeed: 0.48,
       spotlightSweepAmplitude: 0.95,
+      pumpWindowPeriod: 6.2,
+      pumpWindowDuration: 2.6,
       highPressure: true,
       unlockCondition: "Complete Kiln's First Flow"
     },
@@ -576,6 +578,14 @@
     };
   }
 
+  function isPumpTimingWindowOpen(level) {
+    if (!level.pumpWindowPeriod) {
+      return true;
+    }
+
+    return gameTime % level.pumpWindowPeriod < level.pumpWindowDuration;
+  }
+
   function distanceSquaredToThermalCrack(x, y) {
     let nearestDistance = Infinity;
     const footY = y - 2;
@@ -867,6 +877,7 @@
 
     const level = LEVELS[currentLevelIndex];
     gameTime += deltaSeconds;
+    const pumpWindowOpen = isPumpTimingWindowOpen(level);
     const previousHazardState = thermalHazardState;
     if (level.thermalCracksEnabled) {
       const crackCycleSeconds =
@@ -902,7 +913,11 @@
       }
     }
 
-    if (pump.direction === 1 && reservoirLevel < level.targetWater) {
+    if (
+      pump.direction === 1
+      && pumpWindowOpen
+      && reservoirLevel < level.targetWater
+    ) {
       if (waterParcels.length < MAX_WATER_PARCELS) {
         parcelSpawnTimer += deltaSeconds;
         if (parcelSpawnTimer >= level.parcelSpawnInterval) {
@@ -919,9 +934,12 @@
     for (let i = waterParcels.length - 1; i >= 0; i -= 1) {
       const parcel = waterParcels[i];
       let nextProgress = parcel.progress;
-      if (pump.direction === 1) {
+      const parcelDirection = pump.direction === 1 && !pumpWindowOpen
+        ? 0
+        : pump.direction;
+      if (parcelDirection === 1) {
         nextProgress += deltaSeconds / PARCEL_TRAVEL_SECONDS;
-      } else if (pump.direction === -1) {
+      } else if (parcelDirection === -1) {
         nextProgress -= deltaSeconds / PARCEL_TRAVEL_SECONDS;
       }
 
@@ -937,6 +955,7 @@
 
       if (
         pump.direction === 1
+        && pumpWindowOpen
         && reservoirLevel < level.targetWater
         && aabbIntersects(getParcelBounds(parcel), cisternInletBounds)
       ) {
@@ -1163,7 +1182,7 @@
       context.fillRect(ventX - 9, 201, 18, 8);
       context.fillStyle = `rgba(255, 104, 57, ${pulse})`;
       context.beginPath();
-      context.arc(ventX, 174, 4, 0, Math.PI * 2);
+      context.arc(ventX, 204, 4, 0, Math.PI * 2);
       context.fill();
 
       for (let plume = 0; plume < 3; plume += 1) {
@@ -1188,24 +1207,39 @@
   }
 
   function drawHighPressureHud() {
-    if (!LEVELS[currentLevelIndex].highPressure || gameScreen !== "playing") {
+    const level = LEVELS[currentLevelIndex];
+    if (!level.highPressure || gameScreen !== "playing") {
       return;
     }
 
+    const phase = gameTime % level.pumpWindowPeriod;
+    const windowOpen = isPumpTimingWindowOpen(level);
+    const timeFraction = windowOpen
+      ? (level.pumpWindowDuration - phase) / level.pumpWindowDuration
+      : (level.pumpWindowPeriod - phase)
+        / (level.pumpWindowPeriod - level.pumpWindowDuration);
     context.fillStyle = "rgba(22, 35, 39, 0.94)";
-    context.fillRect(700, 70, 224, 18);
+    context.fillRect(38, 64, 250, 38);
     context.strokeStyle = "rgba(201, 156, 98, 0.8)";
     context.lineWidth = 1;
-    context.strokeRect(700.5, 70.5, 223, 17);
+    context.strokeRect(38.5, 64.5, 249, 37);
     context.fillStyle = "#f0b37d";
-    context.textAlign = "center";
+    context.textAlign = "left";
     context.textBaseline = "middle";
     context.font = "700 9px system-ui, sans-serif";
+    context.fillText(`PRESSURE ${getChamberPressure().toFixed(1)} BAR`, 50, 75);
+    context.textAlign = "right";
+    context.fillStyle = windowOpen ? "#8de0b5" : "#e4bd7d";
+    context.font = "700 8px system-ui, sans-serif";
     context.fillText(
-      `HIGH PRESSURE  ${Math.round(getChamberPressure() * 10) / 10} BAR`,
-      812,
-      79
+      windowOpen ? "GATE OPEN - HOLD R" : "GATE CLOSED - PARCELS PAUSE",
+      276,
+      87
     );
+    context.fillStyle = "#263b3b";
+    context.fillRect(50, 96, 226, 3);
+    context.fillStyle = windowOpen ? "#67c8a4" : "#d59e5f";
+    context.fillRect(50, 96, 226 * Math.max(0, Math.min(1, timeFraction)), 3);
   }
 
   function drawPump() {
