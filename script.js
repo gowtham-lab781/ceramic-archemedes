@@ -40,6 +40,13 @@
       crackActiveSeconds: 2.8,
       crackCooldownSeconds: 3.8,
       thermalCracksEnabled: true,
+      thermalCrackMotionAmplitude: 8,
+      thermalCrackMotionSpeed: 2.4,
+      spotlightHalfAngle: 0.19,
+      spotlightDarkness: 0.78,
+      spotlightSweepSpeed: 0.48,
+      spotlightSweepAmplitude: 0.95,
+      highPressure: true,
       unlockCondition: "Complete Kiln's First Flow"
     },
     {
@@ -555,6 +562,20 @@
     return offsetX * offsetX + offsetY * offsetY;
   }
 
+  function getThermalCrackPoint(index) {
+    const point = thermalCrackPoints[index];
+    const level = LEVELS[currentLevelIndex];
+    if (!level.thermalCrackMotionAmplitude) {
+      return point;
+    }
+
+    return {
+      x: point.x,
+      y: point.y + Math.sin(gameTime * level.thermalCrackMotionSpeed + index * 0.72)
+        * level.thermalCrackMotionAmplitude
+    };
+  }
+
   function distanceSquaredToThermalCrack(x, y) {
     let nearestDistance = Infinity;
     const footY = y - 2;
@@ -562,7 +583,12 @@
     for (let i = 0; i < thermalCrackPoints.length - 1; i += 1) {
       nearestDistance = Math.min(
         nearestDistance,
-        distanceSquaredToSegment(x, footY, thermalCrackPoints[i], thermalCrackPoints[i + 1])
+        distanceSquaredToSegment(
+          x,
+          footY,
+          getThermalCrackPoint(i),
+          getThermalCrackPoint(i + 1)
+        )
       );
     }
 
@@ -1045,6 +1071,143 @@
     context.restore();
   }
 
+  function drawPressureGauge(x, y, pressure) {
+    context.save();
+    context.fillStyle = "#202a2b";
+    context.beginPath();
+    context.arc(x, y, 19, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#c39a62";
+    context.lineWidth = 2;
+    context.stroke();
+    context.fillStyle = "#d7c7a1";
+    context.beginPath();
+    context.arc(x, y, 13, 0, Math.PI * 2);
+    context.fill();
+
+    for (let tick = 0; tick <= 4; tick += 1) {
+      const angle = -Math.PI * 0.75 + tick * Math.PI * 0.375;
+      context.strokeStyle = "#5b5143";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(x + Math.cos(angle) * 8, y + Math.sin(angle) * 8);
+      context.lineTo(x + Math.cos(angle) * 11, y + Math.sin(angle) * 11);
+      context.stroke();
+    }
+
+    const needleAngle = -Math.PI * 0.75 + pressure * Math.PI * 1.5;
+    context.strokeStyle = "#b24e38";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(x, y);
+    context.lineTo(x + Math.cos(needleAngle) * 9, y + Math.sin(needleAngle) * 9);
+    context.stroke();
+    context.fillStyle = "#3b332a";
+    context.beginPath();
+    context.arc(x, y, 2, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
+  function getChamberPressure() {
+    return Math.min(
+      9.6,
+      6.2 + reservoirLevel * 2.2 + Math.sin(gameTime * 1.1) * 0.6
+    );
+  }
+
+  function drawHighPressureChamber() {
+    if (!LEVELS[currentLevelIndex].highPressure) {
+      return;
+    }
+
+    const pressure = getChamberPressure();
+    const gaugePressure = pressure / 10;
+    context.save();
+    context.lineCap = "round";
+    context.strokeStyle = "#252d2d";
+    context.lineWidth = 12;
+    context.beginPath();
+    context.moveTo(270, 94);
+    context.lineTo(690, 94);
+    context.moveTo(410, 94);
+    context.lineTo(410, 171);
+    context.moveTo(550, 94);
+    context.lineTo(550, 171);
+    context.stroke();
+    context.strokeStyle = "#a17c50";
+    context.lineWidth = 6;
+    context.stroke();
+    context.strokeStyle = "rgba(231, 189, 121, 0.82)";
+    context.lineWidth = 1.5;
+    context.stroke();
+
+    context.fillStyle = "rgba(31, 39, 38, 0.96)";
+    context.fillRect(410, 126, 140, 18);
+    context.strokeStyle = "#b68a58";
+    context.lineWidth = 1;
+    context.strokeRect(410.5, 126.5, 139, 17);
+    context.fillStyle = "#f0d39b";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.font = "700 7px system-ui, sans-serif";
+    context.fillText(`PRESSURE  ${Math.round(pressure * 10) / 10} BAR`, 480, 135);
+
+    drawPressureGauge(410, 171, gaugePressure);
+    drawPressureGauge(550, 171, Math.min(1, gaugePressure + 0.08));
+
+    for (let vent = 0; vent < 2; vent += 1) {
+      const ventX = vent === 0 ? 430 : 530;
+      const pulse = 0.35 + (Math.sin(gameTime * 3.8 + vent) + 1) * 0.2;
+      context.fillStyle = "#3d3430";
+      context.fillRect(ventX - 9, 201, 18, 8);
+      context.fillStyle = `rgba(255, 104, 57, ${pulse})`;
+      context.beginPath();
+      context.arc(ventX, 174, 4, 0, Math.PI * 2);
+      context.fill();
+
+      for (let plume = 0; plume < 3; plume += 1) {
+        const drift = Math.sin(gameTime * 2.4 + plume * 1.5 + vent) * 7;
+        context.globalAlpha = 0.36 - plume * 0.07;
+        context.strokeStyle = "#d1d1c1";
+        context.lineWidth = 2;
+        context.beginPath();
+        context.moveTo(ventX, 200 - plume * 2);
+        context.bezierCurveTo(
+          ventX - 7 + drift,
+          188 - plume * 2,
+          ventX + 8 - drift,
+          178 - plume * 3,
+          ventX + drift,
+          166 - plume * 4
+        );
+        context.stroke();
+      }
+    }
+    context.restore();
+  }
+
+  function drawHighPressureHud() {
+    if (!LEVELS[currentLevelIndex].highPressure || gameScreen !== "playing") {
+      return;
+    }
+
+    context.fillStyle = "rgba(22, 35, 39, 0.94)";
+    context.fillRect(700, 70, 224, 18);
+    context.strokeStyle = "rgba(201, 156, 98, 0.8)";
+    context.lineWidth = 1;
+    context.strokeRect(700.5, 70.5, 223, 17);
+    context.fillStyle = "#f0b37d";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.font = "700 9px system-ui, sans-serif";
+    context.fillText(
+      `HIGH PRESSURE  ${Math.round(getChamberPressure() * 10) / 10} BAR`,
+      812,
+      79
+    );
+  }
+
   function drawPump() {
     context.save();
     context.translate(pump.x, pump.y);
@@ -1273,17 +1436,21 @@
   }
 
   function drawLighting() {
+    const level = LEVELS[currentLevelIndex];
     const originX = 480;
     const originY = 82;
     const radius = 700;
-    const halfAngle = 0.27;
-    const angle = Math.PI / 2 + Math.sin(gameTime * 0.32) * 0.95;
+    const halfAngle = level.spotlightHalfAngle || 0.27;
+    const darkness = level.spotlightDarkness || 0.7;
+    const sweepSpeed = level.spotlightSweepSpeed || 0.32;
+    const sweepAmplitude = level.spotlightSweepAmplitude || 0.95;
+    const angle = Math.PI / 2 + Math.sin(gameTime * sweepSpeed) * sweepAmplitude;
     const startAngle = angle - halfAngle;
     const endAngle = angle + halfAngle;
 
     lightingContext.save();
     lightingContext.globalCompositeOperation = "source-over";
-    lightingContext.fillStyle = "rgba(5, 9, 15, 0.7)";
+    lightingContext.fillStyle = `rgba(5, 9, 15, ${darkness})`;
     lightingContext.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
     lightingContext.globalCompositeOperation = "destination-out";
@@ -1363,7 +1530,7 @@
     context.lineJoin = "round";
     context.beginPath();
     for (let i = 0; i < thermalCrackPoints.length; i += 1) {
-      const point = thermalCrackPoints[i];
+      const point = getThermalCrackPoint(i);
       const shimmer = active
         ? Math.sin(gameTime * 5 + i * 1.7) * 1.6
         : warning
@@ -1398,7 +1565,7 @@
       }
 
       for (let i = 2; i < thermalCrackPoints.length - 1; i += 3) {
-        const point = thermalCrackPoints[i];
+        const point = getThermalCrackPoint(i);
         context.beginPath();
         context.moveTo(point.x, point.y);
         context.lineTo(point.x + (i % 2 ? -10 : 10), point.y - (i % 2 ? 7 : 6));
@@ -1829,6 +1996,7 @@
 
   function render() {
     context.drawImage(sceneCanvas, 0, 0);
+    drawHighPressureChamber();
     drawReservoir();
 
     const flicker = 0.88 + Math.sin(gameTime * 5.2) * 0.06
@@ -1871,6 +2039,7 @@
     drawPumpStatus();
     drawObjectiveHud();
     drawControls();
+    drawHighPressureHud();
     drawLevelOneTutorial();
     if (gameScreen === "levelSelect") {
       drawLevelSelection();
