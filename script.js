@@ -157,6 +157,8 @@
   let gameScreen = "levelSelect";
   let returnToGame = false;
   let levelOneTutorialStep = 0;
+  let lastClockwisePumpInput = false;
+  let pumpEngagedWindow = -1;
 
   function resizeCanvas() {
     resizeFrame = 0;
@@ -770,6 +772,8 @@
     accumulator = 0;
     thermalHazardState = level.thermalCracksEnabled ? "warning" : "inactive";
     levelOneTutorialStep = 0;
+    lastClockwisePumpInput = false;
+    pumpEngagedWindow = -1;
     pressedKeys.clear();
     returnToGame = false;
     gameScreen = "playing";
@@ -905,6 +909,17 @@
       : 0;
     pump.rotation = (pump.rotation + pump.direction * deltaSeconds * 2.8)
       % (Math.PI * 2);
+    const clockwisePumpInput = pump.direction === 1;
+    const pumpWindowCycle = level.pumpWindowPeriod
+      ? Math.floor(gameTime / level.pumpWindowPeriod)
+      : 0;
+    if (clockwisePumpInput && !lastClockwisePumpInput && pumpWindowOpen) {
+      pumpEngagedWindow = pumpWindowCycle;
+    }
+    lastClockwisePumpInput = clockwisePumpInput;
+    const pumpFlowActive = pump.direction === 1
+      && pumpWindowOpen
+      && (!level.pumpWindowPeriod || pumpEngagedWindow === pumpWindowCycle);
     if (currentLevelIndex === 0) {
       if (pump.direction === 1) {
         levelOneTutorialStep = 1;
@@ -913,11 +928,7 @@
       }
     }
 
-    if (
-      pump.direction === 1
-      && pumpWindowOpen
-      && reservoirLevel < level.targetWater
-    ) {
+    if (pumpFlowActive && reservoirLevel < level.targetWater) {
       if (waterParcels.length < MAX_WATER_PARCELS) {
         parcelSpawnTimer += deltaSeconds;
         if (parcelSpawnTimer >= level.parcelSpawnInterval) {
@@ -934,7 +945,7 @@
     for (let i = waterParcels.length - 1; i >= 0; i -= 1) {
       const parcel = waterParcels[i];
       let nextProgress = parcel.progress;
-      const parcelDirection = pump.direction === 1 && !pumpWindowOpen
+      const parcelDirection = pump.direction === 1 && !pumpFlowActive
         ? 0
         : pump.direction;
       if (parcelDirection === 1) {
@@ -954,8 +965,7 @@
       }
 
       if (
-        pump.direction === 1
-        && pumpWindowOpen
+        pumpFlowActive
         && reservoirLevel < level.targetWater
         && aabbIntersects(getParcelBounds(parcel), cisternInletBounds)
       ) {
