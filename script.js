@@ -11,6 +11,9 @@
   const PARCEL_TRAVEL_SECONDS = 1.5;
   const PARCEL_WATER_AMOUNT = 0.04;
   const MAX_WATER_PARCELS = 5;
+  const LEVEL_NUMBER = 1;
+  const INITIAL_RESERVOIR_LEVEL = 0.2;
+  const OBJECTIVE_TEXT = "Fill the upper cistern";
 
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d", { alpha: false });
@@ -71,7 +74,7 @@
   const PUMP_OUTLET_LENGTH = 75;
   const waterParcels = [];
   let parcelSpawnTimer = 0;
-  let reservoirLevel = 0.2;
+  let reservoirLevel = INITIAL_RESERVOIR_LEVEL;
   let reservoirRipple = 0;
 
   function resizeCanvas() {
@@ -899,13 +902,74 @@
     context.fillStyle = "#d8b67e";
     context.font = "600 9px system-ui, sans-serif";
     context.fillText("ARCHIMEDES SCREW", panelX + 34, panelY + 12);
-    context.fillStyle = pump.direction === 0 ? "#dce6d7" : "#ffe1a3";
-    context.font = "700 12px system-ui, sans-serif";
-    context.fillText(directionLabel, panelX + 34, panelY + 28);
     context.textAlign = "right";
     context.fillStyle = "#8ed1bc";
     context.font = "600 10px system-ui, sans-serif";
-    context.fillText(`WATER ${Math.round(reservoirLevel * 100)}%`, panelX + 242, panelY + 20);
+    context.fillText(`WATER ${Math.round(reservoirLevel * 100)}%`, panelX + 242, panelY + 12);
+
+    context.fillStyle = pump.direction === 0 ? "#dce6d7" : "#ffe1a3";
+    context.font = "700 12px system-ui, sans-serif";
+    context.textAlign = "left";
+    context.fillText(directionLabel, panelX + 34, panelY + 28);
+
+    const meterX = panelX + 182;
+    const meterY = panelY + 27;
+    const meterWidth = 56;
+    context.fillStyle = "#263b3b";
+    context.fillRect(meterX, meterY, meterWidth, 5);
+    context.fillStyle = "#55b99b";
+    context.fillRect(meterX, meterY, meterWidth * reservoirLevel, 5);
+  }
+
+  function drawObjectiveHud() {
+    const panelX = 304;
+    const panelY = 14;
+    const panelWidth = 372;
+    const taskProgress = Math.max(
+      0,
+      Math.min(1, (reservoirLevel - INITIAL_RESERVOIR_LEVEL) / (1 - INITIAL_RESERVOIR_LEVEL))
+    );
+    const progressPercent = Math.round(taskProgress * 100);
+    const complete = reservoirLevel >= 1;
+
+    context.fillStyle = "rgba(22, 35, 39, 0.94)";
+    context.fillRect(panelX, panelY, panelWidth, 48);
+    context.strokeStyle = complete ? "#73c7a6" : "rgba(201, 156, 98, 0.8)";
+    context.lineWidth = 1;
+    context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, 47);
+
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillStyle = "#d8b67e";
+    context.font = "600 9px system-ui, sans-serif";
+    context.fillText(
+      `LEVEL ${String(LEVEL_NUMBER).padStart(2, "0")}  •  CURRENT OBJECTIVE`,
+      panelX + 12,
+      panelY + 12
+    );
+    context.textAlign = "right";
+    context.fillStyle = complete ? "#8de0b5" : "#f0d39b";
+    context.fillText(complete ? "COMPLETE" : "IN PROGRESS", panelX + panelWidth - 12, panelY + 12);
+
+    context.textAlign = "left";
+    context.fillStyle = complete ? "#c0e8ce" : "#f5e5c4";
+    context.font = "600 11px system-ui, sans-serif";
+    context.fillText(complete ? "Cistern filled" : OBJECTIVE_TEXT, panelX + 12, panelY + 28);
+    context.textAlign = "right";
+    context.fillStyle = "#8ed1bc";
+    context.font = "700 10px system-ui, sans-serif";
+    context.fillText(`${progressPercent}%`, panelX + panelWidth - 12, panelY + 28);
+
+    const meterX = panelX + 12;
+    const meterY = panelY + 39;
+    const meterWidth = panelWidth - 24;
+    context.fillStyle = "#263b3b";
+    context.fillRect(meterX, meterY, meterWidth, 5);
+    const progressGradient = context.createLinearGradient(meterX, 0, meterX + meterWidth, 0);
+    progressGradient.addColorStop(0, "#4eaa91");
+    progressGradient.addColorStop(1, complete ? "#8de0b5" : "#e2b875");
+    context.fillStyle = progressGradient;
+    context.fillRect(meterX, meterY, meterWidth * taskProgress, 5);
   }
 
   function drawPlayer() {
@@ -1077,6 +1141,7 @@
     drawPump();
     drawPlayer();
     drawPumpStatus();
+    drawObjectiveHud();
     drawControls();
   }
 
