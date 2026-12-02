@@ -1604,22 +1604,23 @@
     ];
     context.save();
     context.fillStyle = "rgba(22, 35, 39, 0.96)";
-    context.fillRect(300, 75, 360, 92);
+    context.fillRect(300, 75, 360, 98);
     context.strokeStyle = "rgba(232, 190, 117, 0.9)";
     context.lineWidth = 1;
-    context.strokeRect(300.5, 75.5, 359, 91);
+    context.strokeRect(300.5, 75.5, 359, 97);
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.fillStyle = "#e5bd79";
     context.font = "700 10px system-ui, sans-serif";
     context.fillText("PUMP TRAINING  |  LEVEL 1", 480, 90);
     context.fillStyle = "#f4e3c2";
-    context.font = "600 10px system-ui, sans-serif";
-    context.fillText("R: CLOCKWISE - LIFT PARCELS", 480, 110);
-    context.fillText("SHIFT+R: COUNTER-CLOCKWISE - REVERSE", 480, 128);
+    context.font = "600 9px system-ui, sans-serif";
+    context.fillText("MOVE: WASD / ARROWS - SOLID OBJECTS BLOCK", 480, 107);
+    context.fillText("R: CLOCKWISE - LIFT PARCELS", 480, 124);
+    context.fillText("SHIFT+R: COUNTER-CLOCKWISE - REVERSE", 480, 141);
     context.fillStyle = "#a9d8c0";
     context.font = "9px system-ui, sans-serif";
-    context.fillText(prompts[levelOneTutorialStep], 480, 151);
+    context.fillText(prompts[levelOneTutorialStep], 480, 161);
     context.restore();
   }
 
@@ -1759,7 +1760,13 @@
     context.fillText(level.name, GAME_WIDTH / 2, 211);
     context.fillStyle = "#c6d0c0";
     context.font = "12px system-ui, sans-serif";
-    context.fillText(level.objective, GAME_WIDTH / 2, 239);
+    context.fillText(
+      currentLevelIndex === 0
+        ? "Upper cistern filled. Level 1 objective complete."
+        : level.objective,
+      GAME_WIDTH / 2,
+      239
+    );
 
     if (hasNextLevel) {
       context.fillStyle = "#e2c482";
