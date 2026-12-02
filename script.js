@@ -7,19 +7,54 @@
   const MAX_FRAME_SECONDS = 0.1;
   const MAX_PIXEL_RATIO = 2;
   const MOVE_SPEED = 175;
-  const PARCEL_SPAWN_INTERVAL = 0.7;
   const PARCEL_TRAVEL_SECONDS = 1.5;
-  const PARCEL_WATER_AMOUNT = 0.04;
   const MAX_WATER_PARCELS = 5;
-  const LEVEL_NUMBER = 1;
-  const INITIAL_RESERVOIR_LEVEL = 0.2;
-  const OBJECTIVE_TEXT = "Fill the upper cistern";
-  const CRACK_WARNING_SECONDS = 2.8;
-  const CRACK_ACTIVE_SECONDS = 2.2;
-  const CRACK_COOLDOWN_SECONDS = 4.2;
-  const CRACK_CYCLE_SECONDS =
-    CRACK_WARNING_SECONDS + CRACK_ACTIVE_SECONDS + CRACK_COOLDOWN_SECONDS;
   const CRACK_COLLISION_RADIUS = 13;
+  const PROGRESS_STORAGE_KEY = "ceramic-archemedes-unlocked-level";
+  const LEVELS = [
+    {
+      name: "Kiln's First Flow",
+      objective: "Fill the upper cistern to 100%.",
+      difficulty: "EASY",
+      difficultyRank: 1,
+      initialWater: 0.2,
+      targetWater: 1,
+      parcelSpawnInterval: 0.7,
+      parcelWaterAmount: 0.04,
+      crackWarningSeconds: 2.8,
+      crackActiveSeconds: 2.2,
+      crackCooldownSeconds: 4.2,
+      unlockCondition: "Available from the start"
+    },
+    {
+      name: "Glazed Aqueduct",
+      objective: "Raise the cistern to 90%.",
+      difficulty: "MODERATE",
+      difficultyRank: 2,
+      initialWater: 0.1,
+      targetWater: 0.9,
+      parcelSpawnInterval: 0.65,
+      parcelWaterAmount: 0.04,
+      crackWarningSeconds: 2.4,
+      crackActiveSeconds: 2.8,
+      crackCooldownSeconds: 3.8,
+      unlockCondition: "Complete Kiln's First Flow"
+    },
+    {
+      name: "Emberheart Reservoir",
+      objective: "Fill the cistern to the brim.",
+      difficulty: "HARD",
+      difficultyRank: 3,
+      initialWater: 0,
+      targetWater: 1,
+      parcelSpawnInterval: 0.85,
+      parcelWaterAmount: 0.035,
+      crackWarningSeconds: 2.2,
+      crackActiveSeconds: 3.2,
+      crackCooldownSeconds: 3.3,
+      unlockCondition: "Complete Glazed Aqueduct"
+    }
+  ];
 
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d", { alpha: false });
@@ -101,9 +136,14 @@
   const PUMP_OUTLET_LENGTH = 75;
   const waterParcels = [];
   let parcelSpawnTimer = 0;
-  let reservoirLevel = INITIAL_RESERVOIR_LEVEL;
+  let reservoirLevel = LEVELS[0].initialWater;
   let reservoirRipple = 0;
   let thermalHazardState = "warning";
+  let currentLevelIndex = 0;
+  let unlockedLevelCount = loadUnlockedLevelCount();
+  let selectedLevelIndex = unlockedLevelCount - 1;
+  let gameScreen = "levelSelect";
+  let returnToGame = false;
 
   function resizeCanvas() {
     resizeFrame = 0;
@@ -638,8 +678,129 @@
     player.interactionTime = player.interactionDuration;
   }
 
+  function loadUnlockedLevelCount() {
+    try {
+      const saved = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+      if (saved === null) {
+        return 1;
+      }
+
+      const parsed = Number(saved);
+      if (Number.isInteger(parsed) && parsed >= 1 && parsed <= LEVELS.length) {
+        return parsed;
+      }
+      console.warn("Saved level progress was invalid; starting at Level 1.");
+    } catch (error) {
+      console.warn("Unable to read saved level progress.", error);
+    }
+    return 1;
+  }
+
+  function saveUnlockedLevelCount() {
+    try {
+      window.localStorage.setItem(PROGRESS_STORAGE_KEY, String(unlockedLevelCount));
+    } catch (error) {
+      console.warn("Unable to save level progress.", error);
+    }
+  }
+
+  function startLevel(levelIndex) {
+    if (levelIndex < 0 || levelIndex >= unlockedLevelCount) {
+      return;
+    }
+
+    currentLevelIndex = levelIndex;
+    selectedLevelIndex = levelIndex;
+    const level = LEVELS[currentLevelIndex];
+    reservoirLevel = level.initialWater;
+    waterParcels.length = 0;
+    parcelSpawnTimer = 0;
+    reservoirRipple = 0;
+    pump.rotation = 0;
+    pump.direction = 0;
+    player.x = 275;
+    player.y = 469;
+    player.facing = 1;
+    player.walkCycle = 0;
+    player.interactionTime = 0;
+    player.interaction = null;
+    player.heatFlash = 0;
+    playerMoving = false;
+    gameTime = 0;
+    accumulator = 0;
+    thermalHazardState = "warning";
+    pressedKeys.clear();
+    returnToGame = false;
+    gameScreen = "playing";
+  }
+
+  function showLevelSelection(fromGame) {
+    selectedLevelIndex = currentLevelIndex;
+    returnToGame = fromGame;
+    pressedKeys.clear();
+    gameScreen = "levelSelect";
+  }
+
+  function completeCurrentLevel() {
+    const newlyUnlockedCount = Math.min(LEVELS.length, currentLevelIndex + 2);
+    if (newlyUnlockedCount > unlockedLevelCount) {
+      unlockedLevelCount = newlyUnlockedCount;
+      saveUnlockedLevelCount();
+    }
+    selectedLevelIndex = Math.min(currentLevelIndex + 1, unlockedLevelCount - 1);
+    pressedKeys.clear();
+    gameScreen = "levelComplete";
+  }
+
   function handleKeyDown(event) {
     const key = event.key.toLowerCase();
+    if (gameScreen !== "playing") {
+      if (
+        key === "arrowup" || key === "arrowdown"
+        || key === "arrowleft" || key === "arrowright"
+        || key === " " || key === "enter"
+      ) {
+        event.preventDefault();
+      }
+      if (event.repeat) {
+        return;
+      }
+
+      if (gameScreen === "levelSelect") {
+        if (key === "arrowleft" || key === "a" || key === "arrowup" || key === "w") {
+          selectedLevelIndex = Math.max(0, selectedLevelIndex - 1);
+        } else if (
+          key === "arrowright" || key === "d" || key === "arrowdown" || key === "s"
+        ) {
+          selectedLevelIndex = Math.min(LEVELS.length - 1, selectedLevelIndex + 1);
+        } else if (key === "enter" || key === " ") {
+          startLevel(selectedLevelIndex);
+        } else if (key === "escape" && returnToGame) {
+          returnToGame = false;
+          gameScreen = "playing";
+        }
+      } else if (gameScreen === "levelComplete") {
+        if (key === "enter" || key === " ") {
+          const nextLevelIndex = currentLevelIndex + 1;
+          if (nextLevelIndex < unlockedLevelCount) {
+            startLevel(nextLevelIndex);
+          } else {
+            showLevelSelection(false);
+          }
+        } else if (key === "escape" || key === "l") {
+          showLevelSelection(false);
+        }
+      }
+      return;
+    }
+
+    if (key === "escape" || key === "l") {
+      if (!event.repeat) {
+        showLevelSelection(true);
+      }
+      return;
+    }
+
     if (
       key === "arrowup" || key === "arrowdown"
       || key === "arrowleft" || key === "arrowright"
@@ -669,12 +830,19 @@
   }
 
   function update(deltaSeconds) {
+    if (gameScreen !== "playing") {
+      return;
+    }
+
+    const level = LEVELS[currentLevelIndex];
     gameTime += deltaSeconds;
-    const crackCycleTime = gameTime % CRACK_CYCLE_SECONDS;
+    const crackCycleSeconds =
+      level.crackWarningSeconds + level.crackActiveSeconds + level.crackCooldownSeconds;
+    const crackCycleTime = gameTime % crackCycleSeconds;
     const previousHazardState = thermalHazardState;
-    thermalHazardState = crackCycleTime < CRACK_WARNING_SECONDS
+    thermalHazardState = crackCycleTime < level.crackWarningSeconds
       ? "warning"
-      : crackCycleTime < CRACK_WARNING_SECONDS + CRACK_ACTIVE_SECONDS
+      : crackCycleTime < level.crackWarningSeconds + level.crackActiveSeconds
         ? "active"
         : "cooldown";
     if (
@@ -692,15 +860,15 @@
     pump.rotation = (pump.rotation + pump.direction * deltaSeconds * 2.8)
       % (Math.PI * 2);
 
-    if (pump.direction === 1 && reservoirLevel < 1) {
+    if (pump.direction === 1 && reservoirLevel < level.targetWater) {
       if (waterParcels.length < MAX_WATER_PARCELS) {
         parcelSpawnTimer += deltaSeconds;
-        if (parcelSpawnTimer >= PARCEL_SPAWN_INTERVAL) {
+        if (parcelSpawnTimer >= level.parcelSpawnInterval) {
           waterParcels.push({ progress: 0 });
-          parcelSpawnTimer -= PARCEL_SPAWN_INTERVAL;
+          parcelSpawnTimer -= level.parcelSpawnInterval;
         }
       } else {
-        parcelSpawnTimer = Math.min(parcelSpawnTimer, PARCEL_SPAWN_INTERVAL);
+        parcelSpawnTimer = Math.min(parcelSpawnTimer, level.parcelSpawnInterval);
       }
     } else {
       parcelSpawnTimer = 0;
@@ -727,9 +895,13 @@
 
       if (
         pump.direction === 1
+        && reservoirLevel < level.targetWater
         && aabbIntersects(getParcelBounds(parcel), cisternInletBounds)
       ) {
-        reservoirLevel = Math.min(1, reservoirLevel + PARCEL_WATER_AMOUNT);
+        reservoirLevel = Math.min(
+          level.targetWater,
+          reservoirLevel + level.parcelWaterAmount
+        );
         reservoirRipple = 0.55;
         waterParcels.splice(i, 1);
       }
@@ -798,6 +970,10 @@
       if (player.interactionTime === 0) {
         player.interaction = null;
       }
+    }
+
+    if (reservoirLevel >= level.targetWater) {
+      completeCurrentLevel();
     }
   }
 
@@ -1026,15 +1202,19 @@
   }
 
   function drawObjectiveHud() {
+    const level = LEVELS[currentLevelIndex];
     const panelX = 304;
     const panelY = 14;
     const panelWidth = 372;
     const taskProgress = Math.max(
       0,
-      Math.min(1, (reservoirLevel - INITIAL_RESERVOIR_LEVEL) / (1 - INITIAL_RESERVOIR_LEVEL))
+      Math.min(
+        1,
+        (reservoirLevel - level.initialWater) / (level.targetWater - level.initialWater)
+      )
     );
     const progressPercent = Math.round(taskProgress * 100);
-    const complete = reservoirLevel >= 1;
+    const complete = reservoirLevel >= level.targetWater;
 
     context.fillStyle = "rgba(22, 35, 39, 0.94)";
     context.fillRect(panelX, panelY, panelWidth, 48);
@@ -1047,7 +1227,7 @@
     context.fillStyle = "#d8b67e";
     context.font = "600 9px system-ui, sans-serif";
     context.fillText(
-      `LEVEL ${String(LEVEL_NUMBER).padStart(2, "0")}  •  CURRENT OBJECTIVE`,
+      `LEVEL ${String(currentLevelIndex + 1).padStart(2, "0")}  •  ${level.name.toUpperCase()}`,
       panelX + 12,
       panelY + 12
     );
@@ -1058,7 +1238,7 @@
     context.textAlign = "left";
     context.fillStyle = complete ? "#c0e8ce" : "#f5e5c4";
     context.font = "600 11px system-ui, sans-serif";
-    context.fillText(complete ? "Cistern filled" : OBJECTIVE_TEXT, panelX + 12, panelY + 28);
+    context.fillText(complete ? "Objective complete" : level.objective, panelX + 12, panelY + 28);
     context.textAlign = "right";
     context.fillStyle = "#8ed1bc";
     context.font = "700 10px system-ui, sans-serif";
@@ -1364,16 +1544,17 @@
 
   function drawControls() {
     context.fillStyle = "rgba(22, 35, 39, 0.92)";
-    context.fillRect(700, 16, 224, 40);
+    context.fillRect(700, 16, 224, 48);
     context.strokeStyle = "rgba(201, 156, 98, 0.8)";
     context.lineWidth = 1;
-    context.strokeRect(700.5, 16.5, 223, 39);
+    context.strokeRect(700.5, 16.5, 223, 47);
     context.fillStyle = "#f0d39b";
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.font = "600 10px system-ui, sans-serif";
+    context.font = "600 9px system-ui, sans-serif";
     context.fillText("MOVE  WASD / ARROWS", 812, 27);
-    context.fillText("PUMP  R / SHIFT+R    E  INTERACT", 812, 44);
+    context.fillText("PUMP  R / SHIFT+R    E  INTERACT", 812, 40);
+    context.fillText("ESC  LEVEL SELECT", 812, 53);
 
     const station = getNearbyStation();
     if (station) {
@@ -1388,6 +1569,203 @@
       context.strokeRect(hintX + 0.5, hintY + 0.5, width - 1, 26);
       context.fillStyle = "#f5dfb0";
       context.fillText(label, hintX + width / 2, hintY + 14);
+    }
+  }
+
+  function getLevelCardBounds(index) {
+    return { x: 56 + index * 286, y: 182, width: 270, height: 224 };
+  }
+
+  function pointInBounds(x, y, bounds) {
+    return x >= bounds.x && x <= bounds.x + bounds.width
+      && y >= bounds.y && y <= bounds.y + bounds.height;
+  }
+
+  function drawMenuButton(x, y, width, height, label, enabled) {
+    context.fillStyle = enabled ? "rgba(77, 132, 112, 0.96)" : "rgba(54, 60, 59, 0.94)";
+    context.fillRect(x, y, width, height);
+    context.strokeStyle = enabled ? "#a4dbb8" : "#7f8179";
+    context.lineWidth = 1;
+    context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+    context.fillStyle = enabled ? "#f5f0d7" : "#a8a99d";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.font = "700 12px system-ui, sans-serif";
+    context.fillText(label, x + width / 2, y + height / 2);
+  }
+
+  function drawLevelSelection() {
+    context.save();
+    context.fillStyle = "rgba(7, 12, 16, 0.88)";
+    context.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillStyle = "#f3d9a8";
+    context.font = "700 27px system-ui, sans-serif";
+    context.fillText("THE KILN CHRONICLES", GAME_WIDTH / 2, 72);
+    context.fillStyle = "#b8c5b7";
+    context.font = "12px system-ui, sans-serif";
+    context.fillText("Choose a chamber. Complete its objective to unlock the next.", GAME_WIDTH / 2, 105);
+
+    for (let i = 0; i < LEVELS.length; i += 1) {
+      const level = LEVELS[i];
+      const bounds = getLevelCardBounds(i);
+      const unlocked = i < unlockedLevelCount;
+      const selected = i === selectedLevelIndex;
+      context.fillStyle = unlocked
+        ? (selected ? "rgba(48, 75, 67, 0.98)" : "rgba(31, 45, 45, 0.97)")
+        : "rgba(35, 37, 38, 0.97)";
+      context.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+      context.strokeStyle = selected ? "#edc783" : "rgba(201, 156, 98, 0.62)";
+      context.lineWidth = selected ? 2 : 1;
+      context.strokeRect(
+        bounds.x + 0.5,
+        bounds.y + 0.5,
+        bounds.width - 1,
+        bounds.height - 1
+      );
+
+      context.fillStyle = unlocked ? "#d9b77d" : "#94948b";
+      context.font = "600 10px system-ui, sans-serif";
+      context.fillText(`LEVEL ${String(i + 1).padStart(2, "0")}`, bounds.x + 135, bounds.y + 21);
+      context.fillStyle = unlocked ? "#f3e5c4" : "#aaa99f";
+      context.font = "700 17px system-ui, sans-serif";
+      context.fillText(level.name, bounds.x + 135, bounds.y + 51);
+
+      context.strokeStyle = "rgba(201, 156, 98, 0.32)";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(bounds.x + 20, bounds.y + 72);
+      context.lineTo(bounds.x + bounds.width - 20, bounds.y + 72);
+      context.stroke();
+
+      context.fillStyle = "#b9c9b9";
+      context.font = "600 9px system-ui, sans-serif";
+      context.fillText("OBJECTIVE", bounds.x + 135, bounds.y + 96);
+      context.fillStyle = unlocked ? "#f4e8cc" : "#aaa99f";
+      context.font = "11px system-ui, sans-serif";
+      context.fillText(level.objective, bounds.x + 135, bounds.y + 117);
+
+      context.fillStyle = "#d9b77d";
+      context.font = "700 10px system-ui, sans-serif";
+      context.fillText(level.difficulty, bounds.x + 135, bounds.y + 146);
+      for (let rank = 0; rank < 3; rank += 1) {
+        const dotX = bounds.x + 115 + rank * 20;
+        context.beginPath();
+        context.arc(dotX, bounds.y + 168, 5, 0, Math.PI * 2);
+        context.fillStyle = rank < level.difficultyRank ? "#e1b96f" : "#4d5550";
+        context.fill();
+      }
+
+      context.fillStyle = unlocked ? "#8fdbb5" : "#db9a79";
+      context.font = "700 9px system-ui, sans-serif";
+      context.fillText(unlocked ? "UNLOCKED" : "LOCKED", bounds.x + 135, bounds.y + 190);
+      context.fillStyle = "#aeb9ad";
+      context.font = "9px system-ui, sans-serif";
+      context.fillText(level.unlockCondition, bounds.x + 135, bounds.y + 209);
+    }
+
+    const selectedUnlocked = selectedLevelIndex < unlockedLevelCount;
+    drawMenuButton(
+      340,
+      427,
+      280,
+      42,
+      selectedUnlocked ? `BEGIN: ${LEVELS[selectedLevelIndex].name}` : "LEVEL LOCKED",
+      selectedUnlocked
+    );
+    context.fillStyle = "#c1c8b9";
+    context.font = "10px system-ui, sans-serif";
+    context.fillText(
+      returnToGame
+        ? "ARROWS / A-D SELECT   ENTER BEGIN   ESC RESUME"
+        : "ARROWS / A-D SELECT   ENTER BEGIN",
+      GAME_WIDTH / 2,
+      493
+    );
+    context.restore();
+  }
+
+  function drawLevelComplete() {
+    const level = LEVELS[currentLevelIndex];
+    const nextLevelIndex = currentLevelIndex + 1;
+    const hasNextLevel = nextLevelIndex < LEVELS.length;
+    context.save();
+    context.fillStyle = "rgba(7, 12, 16, 0.88)";
+    context.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    context.fillStyle = "rgba(26, 43, 42, 0.98)";
+    context.fillRect(210, 135, 540, 270);
+    context.strokeStyle = "#8fc8a8";
+    context.lineWidth = 2;
+    context.strokeRect(211, 136, 538, 268);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillStyle = "#a4dfb6";
+    context.font = "700 25px system-ui, sans-serif";
+    context.fillText("LEVEL COMPLETE", GAME_WIDTH / 2, 174);
+    context.fillStyle = "#f2dfb6";
+    context.font = "700 18px system-ui, sans-serif";
+    context.fillText(level.name, GAME_WIDTH / 2, 211);
+    context.fillStyle = "#c6d0c0";
+    context.font = "12px system-ui, sans-serif";
+    context.fillText(level.objective, GAME_WIDTH / 2, 239);
+
+    if (hasNextLevel) {
+      context.fillStyle = "#e2c482";
+      context.font = "600 12px system-ui, sans-serif";
+      context.fillText(`UNLOCKED: ${LEVELS[nextLevelIndex].name}`, GAME_WIDTH / 2, 274);
+    } else {
+      context.fillStyle = "#e2c482";
+      context.font = "600 12px system-ui, sans-serif";
+      context.fillText("ALL THREE CHAMBERS MASTERED", GAME_WIDTH / 2, 274);
+    }
+
+    drawMenuButton(
+      245,
+      312,
+      220,
+      46,
+      hasNextLevel ? "START NEXT LEVEL" : "PLAY FINAL LEVEL AGAIN",
+      true
+    );
+    drawMenuButton(495, 312, 220, 46, "LEVEL SELECT", true);
+    context.fillStyle = "#c1c8b9";
+    context.font = "10px system-ui, sans-serif";
+    context.fillText("ENTER CONTINUE   L / ESC LEVEL SELECT", GAME_WIDTH / 2, 379);
+    context.restore();
+  }
+
+  function handleCanvasClick(event) {
+    const bounds = canvas.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) * GAME_WIDTH / bounds.width;
+    const y = (event.clientY - bounds.top) * GAME_HEIGHT / bounds.height;
+
+    if (gameScreen === "levelSelect") {
+      for (let i = 0; i < LEVELS.length; i += 1) {
+        if (pointInBounds(x, y, getLevelCardBounds(i))) {
+          selectedLevelIndex = i;
+          break;
+        }
+      }
+      const startButton = { x: 340, y: 427, width: 280, height: 42 };
+      if (pointInBounds(x, y, startButton)) {
+        startLevel(selectedLevelIndex);
+      }
+      return;
+    }
+
+    if (gameScreen === "levelComplete") {
+      const nextButton = { x: 245, y: 312, width: 220, height: 46 };
+      const selectionButton = { x: 495, y: 312, width: 220, height: 46 };
+      if (pointInBounds(x, y, nextButton)) {
+        startLevel(
+          currentLevelIndex + 1 < LEVELS.length
+            ? currentLevelIndex + 1
+            : currentLevelIndex
+        );
+      } else if (pointInBounds(x, y, selectionButton)) {
+        showLevelSelection(false);
+      }
     }
   }
 
@@ -1435,6 +1813,11 @@
     drawPumpStatus();
     drawObjectiveHud();
     drawControls();
+    if (gameScreen === "levelSelect") {
+      drawLevelSelection();
+    } else if (gameScreen === "levelComplete") {
+      drawLevelComplete();
+    }
   }
 
   function gameLoop(timestamp) {
@@ -1475,6 +1858,7 @@
   window.addEventListener("resize", scheduleResize, { passive: true });
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
+  canvas.addEventListener("click", handleCanvasClick);
   window.addEventListener("blur", () => pressedKeys.clear());
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
